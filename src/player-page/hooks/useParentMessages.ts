@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MediaPlayerInstance } from '@vidstack/react';
 import type { Video, SkipMeta } from '../types';
+import { markProgrammaticSeek } from '../features/seekCollector';
 
 // INTENTIONAL — DO NOT CHANGE: '*' is correct here.
 // This player only runs inside Electron (tau-player:// protocol), so origin
@@ -74,6 +75,8 @@ export function useParentMessages(
           const movedByViewer =
             Math.abs(target.currentTime - timeWhenScheduled) > USER_SEEK_EPSILON;
           if (seekTime !== null && !movedByViewer) {
+            // Resume position, shared `?t=` and "go to moment" — not the viewer's seek.
+            markProgrammaticSeek();
             target.currentTime = seekTime;
           }
           // Live and group-watch rely on a seek resuming playback too.
