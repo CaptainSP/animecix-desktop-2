@@ -15,6 +15,9 @@ import type { OfflineSyncStore, SyncAccount, SyncItem } from './offline-sync.typ
 
 const MS_PER_SECOND = 1000;
 
+/** A film's download id is the bare title id (episodeIdFor without an episode). */
+const FILM_ID = /^\d{1,12}$/;
+
 /** Watched = ≥ 90 % played or within the last 90 s (credits). */
 const WATCHED_RATIO = 0.9;
 const WATCHED_TAIL_SEC = 90;
@@ -51,6 +54,9 @@ export interface ProgressReport {
 
 export class OfflineSyncService {
   private flushing = false;
+  /** Bumped on every account change; a flush started under an older one stops. */
+  private accountEpoch = 0;
+  private reflush = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private now: () => number;
 
@@ -70,16 +76,23 @@ export class OfflineSyncService {
   }
 
   setAccount(account: SyncAccount | null): void {
+    const before = this.deps.store.getSyncAccount();
     this.deps.store.setSyncAccount(account);
+    if (before?.userId !== account?.userId) {
+      this.accountEpoch++;
+      // A running flush stops at its next item; the new account gets its own.
+      if (this.flushing && account) this.reflush = true;
+    }
     if (account) void this.flush();
   }
 
   /** Called by the offline player (via preload) every few seconds and on pause/end. */
   report(input: ProgressReport): boolean {
     const ref = parseEpisodeId(input.episodeId);
+    const isFilm = !ref && FILM_ID.test(input.episodeId);
     const time = Number(input.time);
     const duration = Number(input.duration);
-    if (!ref || !Number.isFinite(time) || time < 0 || !Number.isFinite(duration) || duration < 0 || duration > MAX_DURATION_SEC) {
+    if ((!ref && !isFilm) || !Number.isFinite(time) || time < 0 || !Number.isFinite(duration) || duration < 0 || duration > MAX_DURATION_SEC) {
       return false;
     }
     const { store } = this.deps;
@@ -94,8 +107,10 @@ export class OfflineSyncService {
       updatedAt: now,
     });
 
+    // Films keep their local watch state ("Devam et", watched mark, cleanup);
+    // history/MAL sync is episode-shaped (title/season/episode), so they skip it.
     const account = store.getSyncAccount();
-    if (account?.recordHistory) {
+    if (ref && account?.recordHistory) {
       store.upsertProgressSync(input.episodeId, account.userId, JSON.stringify({
         titleId: Number(ref.titleId),
         seasonNumber: ref.season,
@@ -137,6 +152,7 @@ export class OfflineSyncService {
     const account = this.deps.store.getSyncAccount();
     if (!account) return 0;
     this.flushing = true;
+    const epoch = this.accountEpoch;
     let sent = 0;
     try {
       // put_title first: it is the one that cannot be repeated.
@@ -144,6 +160,9 @@ export class OfflineSyncService {
         .getDueSyncItems(account.userId, this.now())
         .sort((a, b) => (a.kind === b.kind ? a.id - b.id : a.kind === 'put_title' ? -1 : 1));
       for (const item of items) {
+        // Signed out / switched account mid-way: the request would carry the
+        // new account's cookie, so the rest waits for its own account.
+        if (epoch !== this.accountEpoch || this.deps.store.getSyncAccount()?.userId !== item.userId) break;
         const ok = await this.send(item);
         if (ok) sent++;
         // Offline again or logged out mid-way: stop and keep the rest pending.
@@ -151,6 +170,10 @@ export class OfflineSyncService {
       }
     } finally {
       this.flushing = false;
+    }
+    if (this.reflush) {
+      this.reflush = false;
+      void this.flush();
     }
     return sent;
   }

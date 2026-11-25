@@ -85,6 +85,24 @@ describe('OfflineSyncService', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('stops a running flush when the account changes and leaves the rest for its owner', async () => {
+    svc.report({ episodeId: '42_1_3', time: 1430, duration: 1440 });
+    post.mockImplementationOnce(async () => {
+      // A signs out and B signs in while put-title is in flight.
+      svc.setAccount({ userId: '8', recordHistory: true });
+      return { kind: 'ok', body: {} } as PostResult;
+    });
+    await svc.flush();
+    expect(post.mock.calls.map((c) => c[0])).toEqual(['/secure/history/put-title']);
+    expect(store.queue.find((q) => q.kind === 'progress')?.status).toBe('pending');
+  });
+
+  it('keeps a film\'s local progress without queueing history sync', () => {
+    expect(svc.report({ episodeId: '42', time: 600, duration: 5400 })).toBe(true);
+    expect(store.progress.get('42')?.position).toBe(600);
+    expect(store.queue).toHaveLength(0);
+  });
+
   it('keeps items pending while offline and retries network failures later', async () => {
     svc.report({ episodeId: '42_1_3', time: 1430, duration: 1440 });
     online = false;
