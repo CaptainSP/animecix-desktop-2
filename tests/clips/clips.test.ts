@@ -31,6 +31,7 @@ import {
   buildClipFileUrl,
   isValidClipId,
   parseClipDownloadRequest,
+  reserveClipPath,
   sanitizeClipFileName,
   uniqueClipPath,
 } from '../../src/clips/clip-download';
@@ -90,6 +91,18 @@ describe('clip-download helpers', () => {
     const evil = await uniqueClipPath('/d', '../../Klip', async () => false);
     expect(path.dirname(evil)).toBe('/d');
   });
+
+  it('never hands the same name (or one with a .part) to two running downloads', async () => {
+    const reserved = new Set<string>();
+    const onDisk = new Set(['/d/Klip (2).mp4.part']);
+    const exists = async (p: string): Promise<boolean> => onDisk.has(p);
+    const [a, b] = await Promise.all([
+      reserveClipPath('/d', 'Klip', exists, reserved),
+      reserveClipPath('/d', 'Klip', exists, reserved),
+    ]);
+    expect(a).not.toBe(b);
+    expect([a, b].sort()).toEqual([path.join('/d', 'Klip (3).mp4'), path.join('/d', 'Klip.mp4')]);
+  });
 });
 
 describe('clips:download handler', () => {
@@ -121,6 +134,17 @@ describe('clips:download handler', () => {
     expect(readFileSync(result.path, 'utf8')).toBe('clipbytes');
     // no .part left behind
     expect(readdirSync(path.join(downloads, 'AnimeciX Klipler'))).toEqual(['Frieren - 12. Bölüm.mp4']);
+  });
+
+  it('shares one download when the same clip is asked twice at once', async () => {
+    const { event, fetch } = makeEvent(new Response('clipbytes', { status: 200 }));
+    const request = { clipId: CLIP_ID, fileName: 'Klip' };
+    const [a, b] = (await Promise.all([
+      ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, request),
+      ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, request),
+    ])) as { path: string }[];
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(a.path).toBe(b.path);
   });
 
   it('never fetches for an invalid id', async () => {

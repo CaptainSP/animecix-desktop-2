@@ -83,3 +83,31 @@ export async function uniqueClipPath(
   }
   return path.join(dir, `${stem} (${Date.now()}).mp4`);
 }
+
+/** Attempts before giving up on finding a free name among concurrent downloads. */
+const MAX_RESERVE_ATTEMPTS = 20;
+
+/**
+ * uniqueClipPath plus a reservation: two downloads with the same file name
+ * running at once would otherwise both pick the same target (and `.part`)
+ * and interleave into one corrupt file. The check-and-add happens after the
+ * last await, so it is atomic on the main process's single thread. The caller
+ * deletes the path from `reserved` when the download ends.
+ */
+export async function reserveClipPath(
+  dir: string,
+  fileName: string,
+  exists: (candidate: string) => Promise<boolean>,
+  reserved: Set<string>
+): Promise<string> {
+  const taken = async (candidate: string): Promise<boolean> =>
+    reserved.has(candidate) || (await exists(candidate)) || (await exists(candidate + '.part'));
+  for (let attempt = 0; attempt < MAX_RESERVE_ATTEMPTS; attempt++) {
+    const candidate = await uniqueClipPath(dir, fileName, taken);
+    if (!reserved.has(candidate)) {
+      reserved.add(candidate);
+      return candidate;
+    }
+  }
+  throw new Error('no free clip file name');
+}

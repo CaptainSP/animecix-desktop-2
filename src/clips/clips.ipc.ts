@@ -9,7 +9,7 @@ import {
   MAX_CLIP_BYTES,
   buildClipFileUrl,
   parseClipDownloadRequest,
-  uniqueClipPath,
+  reserveClipPath,
 } from './clip-download';
 import type { ClipDownloadResult } from '../types/animecix-api';
 
@@ -49,6 +49,10 @@ async function exists(candidate: string): Promise<boolean> {
 export function registerClipsIpc(deps: ClipsIpcDeps): void {
   /** Paths this process wrote; "Klasörde göster" only reveals these. */
   const written = new Set<string>();
+  /** Targets of downloads still running (see reserveClipPath). */
+  const reserved = new Set<string>();
+  /** Same clip asked again while it downloads: share the running download. */
+  const inFlight = new Map<string, Promise<ClipDownloadResult>>();
 
   ipcMain.removeHandler(CLIP_CHANNELS.DOWNLOAD);
   ipcMain.removeHandler(CLIP_CHANNELS.SHOW_IN_FOLDER);
@@ -56,10 +60,21 @@ export function registerClipsIpc(deps: ClipsIpcDeps): void {
   ipcMain.handle(CLIP_CHANNELS.DOWNLOAD, async (event, input: unknown): Promise<ClipDownloadResult> => {
     const request = parseClipDownloadRequest(input);
     if (!request) return { ok: false, error: 'invalid' };
+    const key = String(request.clipId);
+    const running = inFlight.get(key);
+    if (running) return running;
+    const job = download(event.sender, request).finally(() => inFlight.delete(key));
+    inFlight.set(key, job);
+    return job;
+  });
+
+  async function download(
+    sender: WebContents,
+    request: NonNullable<ReturnType<typeof parseClipDownloadRequest>>
+  ): Promise<ClipDownloadResult> {
     const url = buildClipFileUrl(deps.siteUrl, request.clipId);
     if (!url) return { ok: false, error: 'invalid' };
 
-    const sender: WebContents = event.sender;
     let response: Response;
     try {
       response = await sender.session.fetch(url, {
@@ -77,7 +92,13 @@ export function registerClipsIpc(deps: ClipsIpcDeps): void {
 
     const dir = path.join(deps.downloadsDir(), CLIPS_FOLDER);
     await fsp.mkdir(dir, { recursive: true });
-    const target = await uniqueClipPath(dir, request.fileName, exists);
+    let target: string;
+    try {
+      target = await reserveClipPath(dir, request.fileName, exists, reserved);
+    } catch (err) {
+      console.error('[clip] no file name:', err);
+      return { ok: false, error: 'network' };
+    }
     const partial = target + '.part';
 
     let received = 0;
@@ -110,6 +131,8 @@ export function registerClipsIpc(deps: ClipsIpcDeps): void {
       const tooLarge = err instanceof Error && err.message === 'clip too large';
       console.error('[clip] download failed:', tooLarge ? 'too large' : err);
       return { ok: false, error: tooLarge ? 'too_large' : 'network' };
+    } finally {
+      reserved.delete(target);
     }
 
     written.add(target);
@@ -122,7 +145,7 @@ export function registerClipsIpc(deps: ClipsIpcDeps): void {
       notification.show();
     }
     return { ok: true, path: target, fileName: path.basename(target) };
-  });
+  }
 
   ipcMain.handle(CLIP_CHANNELS.SHOW_IN_FOLDER, (_event, filePath: unknown) => {
     if (typeof filePath !== 'string' || !written.has(filePath)) return false;
