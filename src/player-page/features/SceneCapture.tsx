@@ -92,6 +92,11 @@ export function SceneCapture({ captureRef, enabled, episode, thumbnailsSrc }: Sc
             seekCoords: thumb.coords ?? null,
             seekSize:
               thumb.width && thumb.height ? { width: thumb.width, height: thumb.height } : null,
+            // POST /secure/comments/scene-frame form B wants the sprite crop as [x, y, w, h].
+            xywh:
+              thumb.coords && thumb.width && thumb.height
+                ? [thumb.coords.x, thumb.coords.y, thumb.width, thumb.height]
+                : null,
             captureError: frame.kind,
           };
         } else {
