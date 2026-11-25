@@ -6,6 +6,7 @@ import {
   TRANSLATOR_PATIENCE_SEC,
   WATCHED_DELETE_GRACE_SEC,
   acceptTranslator,
+  FALLBACK_EPISODE_BYTES,
   planDiskSpace,
   retryDelaySec,
 } from '../../src/autodownload/policy';
@@ -95,6 +96,13 @@ describe('policy', () => {
     ], 30, 100, true, now);
     expect(plan.remove).toEqual(['older', 'old']);
     expect(plan.fits).toBe(true);
+  });
+  it('counts queued/running downloads (size 0) and a sizeless incoming one at the average', () => {
+    // 19.9 of 20 used; two downloads in flight and the new one have no size yet.
+    const eps = [ep('done', 199, { watched: false }), ep('q1', 0, { watched: false }), ep('q2', 0, { watched: false })];
+    expect(planDiskSpace(eps, 0, 200, true, now).fits).toBe(false);
+    expect(planDiskSpace([], 0, FALLBACK_EPISODE_BYTES - 1, true, now).fits).toBe(false);
+    expect(planDiskSpace([], 0, FALLBACK_EPISODE_BYTES, true, now).fits).toBe(true);
   });
   it('reports not fitting when only protected episodes remain', () => {
     expect(planDiskSpace([ep('manual', 95, { autoDownloaded: false })], 20, 100, true, now).fits).toBe(false);

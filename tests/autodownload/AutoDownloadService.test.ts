@@ -29,7 +29,8 @@ describe('AutoDownloadService', () => {
 
   beforeEach(() => {
     store = new FakeStore();
-    store.settings = { maxBytes: 1000, deleteWatched: false };
+    // Room for sizeless episodes, which are estimated (FALLBACK_EPISODE_BYTES).
+    store.settings = { maxBytes: 10 * 1024 ** 3, deleteWatched: false };
     now = 1_000_000;
     resolve = vi.fn(async () => ({ kind: 'ok', video: video() }) as ResolveResult);
     enqueue = vi.fn(async () => undefined);
@@ -117,6 +118,7 @@ describe('AutoDownloadService', () => {
     const notify = vi.fn();
     svc = new AutoDownloadService({ store, resolve, enqueue, deleteEpisode, notify, now: () => now });
     resolve.mockResolvedValue({ kind: 'ok', video: video({ urls: [{ label: '720p', url: 'https://v', size: 500 }] }) });
+    store.settings = { maxBytes: 1000, deleteWatched: false };
     store.disk = [{ episodeId: 'm', sizeBytes: 800, autoDownloaded: false, watched: false, watchedAt: 0, createdAt: 0 }];
     store.insertAutoDownloadJob({ episodeId: '42_1_3', titleId: '42', season: 1, episode: 3, now });
     expect(await svc.attempt(job42())).toBe('retry');

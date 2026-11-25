@@ -69,6 +69,24 @@ export interface DiskPlan {
  * downloads and unwatched episodes are never deleted behind the user's back.
  * With deleteWatched off nothing is removed and the job waits for space.
  */
+/**
+ * Size assumed for an episode whose size is not known yet when nothing on disk
+ * gives an average. Errs high on purpose: overshooting the user's limit is
+ * worse than an auto download waiting one more round.
+ */
+export const FALLBACK_EPISODE_BYTES = 600 * 1024 * 1024;
+
+/**
+ * size_bytes is only written when a download finishes, so queued and running
+ * downloads read 0, and batch-download urls carry no size either. Both are
+ * estimated from the finished downloads' average (fallback above).
+ */
+export function estimateEpisodeBytes(episodes: DiskEpisode[]): number {
+  const known = episodes.filter((e) => e.sizeBytes > 0);
+  if (known.length === 0) return FALLBACK_EPISODE_BYTES;
+  return Math.round(known.reduce((sum, e) => sum + e.sizeBytes, 0) / known.length);
+}
+
 export function planDiskSpace(
   episodes: DiskEpisode[],
   incomingBytes: number,
@@ -76,8 +94,10 @@ export function planDiskSpace(
   deleteWatched: boolean,
   now: number,
 ): DiskPlan {
-  let used = episodes.reduce((sum, e) => sum + Math.max(0, e.sizeBytes), 0);
-  const need = Math.max(0, incomingBytes);
+  const estimate = estimateEpisodeBytes(episodes);
+  const sizeOf = (e: DiskEpisode): number => (e.sizeBytes > 0 ? e.sizeBytes : estimate);
+  let used = episodes.reduce((sum, e) => sum + sizeOf(e), 0);
+  const need = incomingBytes > 0 ? incomingBytes : estimate;
   if (used + need <= maxBytes) return { remove: [], fits: true };
   if (!deleteWatched) return { remove: [], fits: false };
 
@@ -86,7 +106,7 @@ export function planDiskSpace(
   for (const ep of candidates) {
     if (used + need <= maxBytes) break;
     remove.push(ep.episodeId);
-    used -= Math.max(0, ep.sizeBytes);
+    used -= sizeOf(ep);
   }
   return { remove, fits: used + need <= maxBytes };
 }
