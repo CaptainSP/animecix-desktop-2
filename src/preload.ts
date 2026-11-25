@@ -144,6 +144,34 @@ const api: AnimecixAPI = {
   hideLibrary: () => ipcRenderer.invoke('library:hide'),
   playOfflineEpisode: (episodeId: string) => ipcRenderer.invoke('library:playEpisode', episodeId),
   getOfflineVideoData: () => ipcRenderer.invoke('library:getOfflineVideoData'),
+  // UX-ROADMAP step 13: title_id groups + watch state + "Sıradaki bölüm".
+  getLibraryGroups: () => ipcRenderer.invoke('library:getGroups'),
+  // Offline player (top-level document, so it has the bridge) → watch state +
+  // history/MAL sync queue. getOfflineProgress is the "Devam et" resume point.
+  reportOfflineProgress: (progress: { episodeId: string; time: number; duration: number }) =>
+    ipcRenderer.invoke('offline:reportProgress', progress),
+  getOfflineProgress: (episodeId: string) => ipcRenderer.invoke('offline:getProgress', episodeId),
+
+  // --- Auto-download (UX-ROADMAP step 13) ---
+  // The site shows "Yeni bölümleri otomatik indir" on the title page only when
+  // this exists. Pushes arrive in the main process, so it works with the
+  // window closed to tray.
+  autoDownload: {
+    getPref: (titleId: string | number) => ipcRenderer.invoke('autodownload:getPref', String(titleId)),
+    setPref: (pref: { titleId: string | number; enabled?: boolean; translator?: string; quality?: string; titleName?: string }) =>
+      ipcRenderer.invoke('autodownload:setPref', { ...pref, titleId: String(pref.titleId) }),
+    getSettings: () => ipcRenderer.invoke('autodownload:getSettings'),
+    setSettings: (settings: { maxBytes?: number; deleteWatched?: boolean }) =>
+      ipcRenderer.invoke('autodownload:setSettings', settings),
+    listJobs: () => ipcRenderer.invoke('autodownload:listJobs'),
+  },
+
+  // The site tells the main process who is signed in, so offline watches are
+  // only ever sent for that account (and never when record_history is off).
+  offlineSync: {
+    setAccount: (account: { userId: string | number; recordHistory: boolean } | null) =>
+      ipcRenderer.invoke('sync:setAccount', account ? { ...account, userId: String(account.userId) } : null),
+  },
 
   // --- Clips (UX-ROADMAP step 14) ---
   // The site only shows the clip panel when this exists, so older desktop

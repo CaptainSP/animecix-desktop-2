@@ -92,6 +92,62 @@ export interface ClipsApi {
   onProgress: (cb: (progress: ClipDownloadProgress) => void) => () => void;
 }
 
+// Auto-download + smart library (UX-ROADMAP step 13). Mirrors
+// src/autodownload/autodownload.types.ts and src/library/library-groups.ts.
+export interface AutoDownloadPref {
+  titleId: string;
+  enabled: boolean;
+  translator: string; // '' = no preference (falls back to the last downloaded one)
+  quality: string; // 'best' or a max height like '720' — picked from what exists
+  titleName: string;
+}
+
+export interface AutoDownloadSettings {
+  maxBytes: number;
+  deleteWatched: boolean; // only auto-downloaded episodes are ever deleted
+}
+
+export interface AutoDownloadJob {
+  episodeId: string;
+  titleId: string;
+  season: number;
+  episode: number;
+  status: 'pending' | 'enqueued' | 'done' | 'cancelled' | 'gave_up';
+  attempts: number;
+  nextAttemptAt: number;
+  lastError: string;
+  createdAt: number;
+}
+
+export interface AutoDownloadApi {
+  getPref: (titleId: string | number) => Promise<AutoDownloadPref | null>;
+  setPref: (pref: { titleId: string | number; enabled?: boolean; translator?: string; quality?: string; titleName?: string }) => Promise<AutoDownloadPref | null>;
+  getSettings: () => Promise<AutoDownloadSettings>;
+  setSettings: (settings: { maxBytes?: number; deleteWatched?: boolean }) => Promise<AutoDownloadSettings>;
+  listJobs: () => Promise<AutoDownloadJob[]>;
+}
+
+export interface LibraryGroupEpisode extends LibraryEpisode {
+  state: 'unwatched' | 'in_progress' | 'watched';
+  progress: number;
+  autoDownloaded: boolean;
+}
+
+export interface LibraryGroup {
+  key: string;
+  titleId: string | null;
+  animeTitle: string;
+  posterPath: string;
+  episodeCount: number;
+  watchedCount: number;
+  sizeBytes: number;
+  lastActivity: number;
+  nextEpisodeId: string | null;
+  nextIsResume: boolean;
+  autoDownload: boolean;
+  episodes: LibraryGroupEpisode[];
+}
+
 export interface AnimecixAPI {
   // Window controls — invoke IPC calls to main process
   minimize: () => Promise<void>;
@@ -182,6 +238,17 @@ export interface AnimecixAPI {
   showLibrary: () => Promise<void>;
   hideLibrary: () => Promise<void>;
   playOfflineEpisode: (episodeId: string) => Promise<void>;
+  getOfflineVideoData: () => Promise<unknown>;
+  getLibraryGroups: () => Promise<LibraryGroup[]>;
+  reportOfflineProgress: (progress: { episodeId: string; time: number; duration: number }) => Promise<boolean>;
+  getOfflineProgress: (episodeId: string) => Promise<{ position: number; duration: number; watched: boolean } | null>;
+
+  // --- Auto-download + offline sync (UX-ROADMAP step 13) ---
+  autoDownload?: AutoDownloadApi;
+  offlineSync?: {
+    // Call on login/logout and when record_history changes; null = signed out.
+    setAccount: (account: { userId: string | number; recordHistory: boolean } | null) => Promise<boolean>;
+  };
 
   // --- Push notifications (Phase 9) ---
   // The website registers the token with animecix-js

@@ -44,6 +44,7 @@ import { PowerService } from './power/PowerService';
 import { registerPowerIpc } from './power/power.ipc';
 import { registerClipsIpc } from './clips/clips.ipc';
 import { PushService } from './notifications/PushService';
+import { setupAutoDownload, type AutoDownloadRuntime } from './autodownload/setup';
 import { registerNotificationsIpc } from './notifications/notifications.ipc';
 
 // Linux: let Chromium pick the correct Ozone backend (X11 vs Wayland) itself.
@@ -82,6 +83,7 @@ let updaterBanner: UpdaterBanner | null = null;
 let libraryManager: LibraryManager | null = null;
 let power: PowerService | null = null;
 let push: PushService | null = null;
+let autoDownloadRuntime: AutoDownloadRuntime | null = null;
 
 // Register deep link protocol BEFORE app.ready (required by Electron)
 registerDeepLinkProtocol();
@@ -198,6 +200,15 @@ if (!gotLock) {
     // Phase 7: Library BrowserView overlay + IPC handlers
     libraryManager = new LibraryManager(mainWindow);
     registerLibraryIpc(mainWindow, storage!, libraryManager, downloadsDir);
+
+    // UX-ROADMAP step 13: auto-download on new-episode pushes + offline
+    // watch sync to history/MAL through animecix-js.
+    autoDownloadRuntime = setupAutoDownload({
+      storage,
+      queue,
+      getWindow: () => mainWindow,
+      siteUrl: import.meta.env.VITE_SITE_URL,
+    });
 
     // System tray for background downloads
     trayManager = new TrayManager(mainWindow, queue);
@@ -366,6 +377,9 @@ if (!gotLock) {
     if (pushConfig) {
       push = new PushService(storage, pushConfig, import.meta.env.VITE_SITE_URL);
       registerNotificationsIpc(push, () => mainWindow, storage);
+      push.on('notification', (payload) => {
+        autoDownloadRuntime?.autoDownload.handlePush(payload.url);
+      });
       void push.start();
     }
   }).catch((err) => {
@@ -417,6 +431,8 @@ if (!gotLock) {
     power = null;
     push?.destroy();
     push = null;
+    autoDownloadRuntime?.dispose();
+    autoDownloadRuntime = null;
     discord?.destroy();
     discord = null;
     storage?.close();

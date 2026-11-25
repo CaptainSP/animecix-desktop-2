@@ -16,6 +16,7 @@ import { ipcMain, BrowserWindow, net, app } from 'electron';
 import { StorageService } from '../storage/StorageService';
 import { LibraryManager } from './LibraryManager';
 import { pruneMissingDownloads } from '../download/prune-missing';
+import { buildLibraryGroups } from './library-groups';
 import type { Video, SkipMeta } from '../player-page/types';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -50,6 +51,14 @@ export function registerLibraryIpc(
   ipcMain.handle('library:getEpisodes', async (_event, animeTitle: string) => {
     return storage.getLibraryEpisodes(animeTitle);
   });
+
+  // UX-ROADMAP step 13: grouped by title_id with watch state + "Sıradaki bölüm".
+  ipcMain.handle('library:getGroups', async () =>
+    buildLibraryGroups(storage.getLibraryRows(), new Set(storage.getAutoDownloadTitleIds())));
+
+  // Resume point for the offline player ("Devam et").
+  ipcMain.handle('offline:getProgress', async (_event, episodeId: unknown) =>
+    typeof episodeId === 'string' ? storage.getWatchProgress(episodeId) : null);
 
   ipcMain.handle('library:show', async () => {
     // Freshen the library first: drop records whose video file was deleted

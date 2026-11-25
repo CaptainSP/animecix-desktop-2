@@ -70,4 +70,60 @@ export const INIT_SCHEMA = `
   INSERT OR IGNORE INTO settings (key, value) VALUES ('_migration_ep_meta_video_path', '0');
 
   CREATE INDEX IF NOT EXISTS idx_episode_metadata_anime ON episode_metadata (anime_title);
+
+  -- UX-ROADMAP step 13: per-title "Yeni bölümleri otomatik indir".
+  -- quality: 'best' or a max height such as '720' (picked from what exists).
+  CREATE TABLE IF NOT EXISTS auto_download_prefs (
+    title_id   TEXT PRIMARY KEY NOT NULL,
+    enabled    INTEGER NOT NULL DEFAULT 0,
+    translator TEXT NOT NULL DEFAULT '',
+    quality    TEXT NOT NULL DEFAULT 'best',
+    title_name TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+  -- One row per episode a push asked us to fetch; retried with backoff while
+  -- the translator's video is not approved yet.
+  CREATE TABLE IF NOT EXISTS auto_download_jobs (
+    episode_id      TEXT PRIMARY KEY NOT NULL,
+    title_id        TEXT NOT NULL,
+    season          REAL NOT NULL,
+    episode         REAL NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending',
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT NOT NULL DEFAULT '',
+    created_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at      INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+  -- Episodes the auto-downloader fetched; only these are ever deleted by the
+  -- disk limit / "izlenenleri sil" policy, never a manual download.
+  CREATE TABLE IF NOT EXISTS auto_downloaded (
+    episode_id TEXT PRIMARY KEY NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+  -- Offline playback position per episode (library watched / in-progress).
+  CREATE TABLE IF NOT EXISTS watch_progress (
+    episode_id TEXT PRIMARY KEY NOT NULL,
+    position   REAL NOT NULL DEFAULT 0,
+    duration   REAL NOT NULL DEFAULT 0,
+    watched    INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
+  -- Offline watches waiting to reach animecix-js. UNIQUE(kind, episode_id,
+  -- user_id) is the "MAL tek deneme" guard: a put_title row is inserted with
+  -- INSERT OR IGNORE and never re-created, so one episode reaches MAL once.
+  CREATE TABLE IF NOT EXISTS sync_queue (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind            TEXT NOT NULL,
+    episode_id      TEXT NOT NULL,
+    user_id         TEXT NOT NULL,
+    payload         TEXT NOT NULL DEFAULT '{}',
+    status          TEXT NOT NULL DEFAULT 'pending',
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT NOT NULL DEFAULT '',
+    created_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE (kind, episode_id, user_id)
+  );
 `;

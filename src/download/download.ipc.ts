@@ -7,6 +7,100 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { downloadPoster } from '../library/library.ipc';
 
+export interface DownloadMetadata {
+  animeTitle: string;
+  seasonNumber?: string;
+  episodeNumber?: string;
+  translator?: string;
+  posterUrl?: string;
+}
+
+/**
+ * The `download:start` path, shared with the auto-downloader (UX-ROADMAP
+ * step 13) so both write the same library metadata and queue rows.
+ */
+export async function startEpisodeDownload(
+  queue: DownloadQueue,
+  storage: StorageService,
+  episodeId: string,
+  url: string,
+  title: string,
+  subUrls: { language: string; url: string }[],
+  metadata?: DownloadMetadata,
+): Promise<string> {
+  // Validate URL scheme — only https allowed per T-03-13
+  if (!url.startsWith('https://')) {
+    throw new Error('Only HTTPS download URLs are allowed');
+  }
+
+  // An already-downloaded episode keeps its row; re-upserting would wipe
+  // video_path (INSERT OR REPLACE) and break offline playback.
+  const hadVideo = storage.getEpisodeVideoPaths(episodeId) !== null;
+
+  // Per D-07: Save episode metadata at download time for offline library
+  if (metadata && !hadVideo) {
+    const posterPath = metadata.posterUrl
+      ? await downloadPoster(metadata.posterUrl, episodeId)
+      : '';
+    storage.upsertEpisodeMetadata({
+      episodeId,
+      animeTitle: metadata.animeTitle,
+      seasonNumber: metadata.seasonNumber ?? '',
+      episodeNumber: metadata.episodeNumber ?? '',
+      translator: metadata.translator ?? '',
+      posterUrl: metadata.posterUrl ?? '',
+      posterPath,
+      source: 'download',
+    });
+  }
+
+  try {
+    return await queue.add(episodeId, url, title, subUrls);
+  } catch (err) {
+    // Otherwise the library shows a 0 MB entry with no file behind it.
+    if (!hadVideo && !storage.getDownloadById(episodeId) && !storage.getCacheEntry(episodeId)) {
+      storage.deleteEpisodeMetadata(episodeId);
+    }
+    throw err;
+  }
+}
+
+/** The `storage:deleteDownload` path, shared with the auto-download disk policy. */
+export function deleteDownloadedEpisode(queue: DownloadQueue, storage: StorageService, episodeId: string): void {
+  // Resolve file paths from episode_metadata first (authoritative),
+  // falling back to download_queue for pre-migration data (T-03-14)
+  const meta = storage.getEpisodeVideoPaths(episodeId);
+  const dl = storage.getDownloadById(episodeId);
+  const videoPath = meta?.videoPath || dl?.outputPath;
+
+  // Entries without a file (failed/unfinished downloads) must still be
+  // removable — returning early here left them stuck in the library.
+  if (dl && dl.status !== 'completed') {
+    queue.cancel(episodeId);
+  }
+
+  // Delete main video file
+  if (videoPath) {
+    try { fs.unlinkSync(videoPath); } catch { /* ignore */ }
+  }
+  // Delete subtitle files
+  if (meta?.subPaths) {
+    try {
+      const subs = JSON.parse(meta.subPaths) as { language: string; path: string }[];
+      for (const sub of subs) {
+        try { fs.unlinkSync(sub.path); } catch { /* ignore */ }
+      }
+    } catch { /* malformed JSON — fall through to legacy path */ }
+  } else if (dl) {
+    const dir = path.dirname(dl.outputPath);
+    for (const sub of dl.subUrls) {
+      try { fs.unlinkSync(path.join(dir, path.basename(dl.outputPath, '.mp4') + '.' + sub.language + '.ass')); } catch { /* ignore */ }
+    }
+  }
+  storage.deleteDownload(episodeId);
+  storage.deleteEpisodeMetadata(episodeId);
+}
+
 export function registerDownloadIpc(
   mainWindow: BrowserWindow,
   queue: DownloadQueue,
@@ -17,43 +111,8 @@ export function registerDownloadIpc(
   cacheDir: string
 ): void {
   // --- Download control ---
-  ipcMain.handle('download:start', async (_event, episodeId: string, url: string, title: string, subUrls: { language: string; url: string }[], metadata?: { animeTitle: string; seasonNumber?: string; episodeNumber?: string; translator?: string; posterUrl?: string; }) => {
-    // Validate URL scheme — only https allowed per T-03-13
-    if (!url.startsWith('https://')) {
-      throw new Error('Only HTTPS download URLs are allowed');
-    }
-
-    // An already-downloaded episode keeps its row; re-upserting would wipe
-    // video_path (INSERT OR REPLACE) and break offline playback.
-    const hadVideo = storage.getEpisodeVideoPaths(episodeId) !== null;
-
-    // Per D-07: Save episode metadata at download time for offline library
-    if (metadata && !hadVideo) {
-      const posterPath = metadata.posterUrl
-        ? await downloadPoster(metadata.posterUrl, episodeId)
-        : '';
-      storage.upsertEpisodeMetadata({
-        episodeId,
-        animeTitle: metadata.animeTitle,
-        seasonNumber: metadata.seasonNumber ?? '',
-        episodeNumber: metadata.episodeNumber ?? '',
-        translator: metadata.translator ?? '',
-        posterUrl: metadata.posterUrl ?? '',
-        posterPath,
-        source: 'download',
-      });
-    }
-
-    try {
-      return await queue.add(episodeId, url, title, subUrls);
-    } catch (err) {
-      // Otherwise the library shows a 0 MB entry with no file behind it.
-      if (!hadVideo && !storage.getDownloadById(episodeId) && !storage.getCacheEntry(episodeId)) {
-        storage.deleteEpisodeMetadata(episodeId);
-      }
-      throw err;
-    }
-  });
+  ipcMain.handle('download:start', async (_event, episodeId: string, url: string, title: string, subUrls: { language: string; url: string }[], metadata?: DownloadMetadata) =>
+    startEpisodeDownload(queue, storage, episodeId, url, title, subUrls, metadata));
 
   ipcMain.handle('download:pause', async (_event, id: string) => queue.pause(id));
   ipcMain.handle('download:resume', async (_event, id: string) => queue.resume(id));
@@ -181,40 +240,8 @@ export function registerDownloadIpc(
     };
   });
 
-  ipcMain.handle('storage:deleteDownload', async (_event, episodeId: string) => {
-    // Resolve file paths from episode_metadata first (authoritative),
-    // falling back to download_queue for pre-migration data (T-03-14)
-    const meta = storage.getEpisodeVideoPaths(episodeId);
-    const dl = storage.getDownloadById(episodeId);
-    const videoPath = meta?.videoPath || dl?.outputPath;
-
-    // Entries without a file (failed/unfinished downloads) must still be
-    // removable — returning early here left them stuck in the library.
-    if (dl && dl.status !== 'completed') {
-      queue.cancel(episodeId);
-    }
-
-    // Delete main video file
-    if (videoPath) {
-      try { fs.unlinkSync(videoPath); } catch { /* ignore */ }
-    }
-    // Delete subtitle files
-    if (meta?.subPaths) {
-      try {
-        const subs = JSON.parse(meta.subPaths) as { language: string; path: string }[];
-        for (const sub of subs) {
-          try { fs.unlinkSync(sub.path); } catch { /* ignore */ }
-        }
-      } catch { /* malformed JSON — fall through to legacy path */ }
-    } else if (dl) {
-      const dir = path.dirname(dl.outputPath);
-      for (const sub of dl.subUrls) {
-        try { fs.unlinkSync(path.join(dir, path.basename(dl.outputPath, '.mp4') + '.' + sub.language + '.ass')); } catch { /* ignore */ }
-      }
-    }
-    storage.deleteDownload(episodeId);
-    storage.deleteEpisodeMetadata(episodeId);
-  });
+  ipcMain.handle('storage:deleteDownload', async (_event, episodeId: string) =>
+    deleteDownloadedEpisode(queue, storage, episodeId));
 
   ipcMain.handle('storage:deleteCache', async (_event, episodeId: string) => {
     // Validate episodeId exists in storage before any path ops (T-03-15)
