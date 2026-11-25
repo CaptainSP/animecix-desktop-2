@@ -1,0 +1,228 @@
+/**
+ * Skip markers, chapter cues and the per-series auto-skip preference
+ * (UX-ROADMAP step 4).
+ *
+ * Kept free of project imports so the file is byte-identical in tau-website
+ * (src/components/features/) and animecix-v2 (src/player-page/features/).
+ * The desktop copy is unit tested in animecix-v2/tests/player-page/.
+ */
+
+export interface Segment {
+  from: number;
+  to: number;
+  count?: number;
+}
+
+/** What a meta key means to the viewer. `null` when we do not recognise it. */
+export type SegmentKind = 'opening' | 'ending' | 'recap';
+
+export interface ActiveSegment {
+  key: string;
+  kind: SegmentKind | null;
+  segment: Segment;
+  label: string;
+}
+
+/**
+ * Longest stretch we accept as a skippable segment. An OP/ED runs ~90 s and a
+ * recap rarely passes two minutes; anything longer is bad data, and auto-skip
+ * acting on it would throw the viewer past real content.
+ */
+const MAX_SEGMENT_SECONDS = 240;
+/** Slack for markers measured against a slightly different encode. */
+const DURATION_SLACK_SECONDS = 5;
+
+const KIND_BY_KEY: Record<string, SegmentKind> = {
+  intro: 'opening',
+  opening: 'opening',
+  op: 'opening',
+  outro: 'ending',
+  ending: 'ending',
+  ed: 'ending',
+  recap: 'recap',
+  summary: 'recap',
+};
+
+const SKIP_LABELS: Record<SegmentKind, string> = {
+  opening: 'Openingi Atla',
+  ending: 'Endingi Atla',
+  recap: 'Özeti Atla',
+};
+
+const CHAPTER_LABELS: Record<SegmentKind, string> = {
+  opening: 'Opening',
+  ending: 'Ending',
+  recap: 'Özet',
+};
+
+const GENERIC_SKIP_LABEL = 'Bu Kısmı Atla';
+const CONTENT_CHAPTER_LABEL = 'Bölüm';
+
+export function segmentKind(key: string): SegmentKind | null {
+  return KIND_BY_KEY[key.toLowerCase()] ?? null;
+}
+
+export function skipLabel(key: string): string {
+  const kind = segmentKind(key);
+  return kind ? SKIP_LABELS[kind] : GENERIC_SKIP_LABEL;
+}
+
+export function isSegment(value: unknown): value is Segment {
+  if (!value || typeof value !== 'object') return false;
+  const { from, to } = value as Record<string, unknown>;
+  return (
+    typeof from === 'number' &&
+    typeof to === 'number' &&
+    Number.isFinite(from) &&
+    Number.isFinite(to) &&
+    to > from
+  );
+}
+
+/** A segment we are willing to act on without the viewer asking. */
+export function isPlausibleSegment(segment: Segment, duration?: number): boolean {
+  if (!isSegment(segment)) return false;
+  if (segment.from < 0) return false;
+  if (segment.to - segment.from > MAX_SEGMENT_SECONDS) return false;
+  if (duration && duration > 0 && segment.to > duration + DURATION_SLACK_SECONDS) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Every `{from, to}` entry in the meta object. Song data (`music`,
+ * `outro_music`) has no top-level from/to and is skipped by shape, which is
+ * also why in-episode songs (step 9) must never carry top-level from/to:
+ * anything that does becomes a skip button.
+ */
+export function listSegments(
+  meta: Record<string, unknown> | null | undefined
+): { key: string; segment: Segment }[] {
+  if (!meta || typeof meta !== 'object') return [];
+  const out: { key: string; segment: Segment }[] = [];
+  for (const key of Object.keys(meta)) {
+    const value = meta[key];
+    if (isSegment(value) && value.to > 0) out.push({ key, segment: value });
+  }
+  return out;
+}
+
+export function findActiveSegment(
+  meta: Record<string, unknown> | null | undefined,
+  time: number
+): ActiveSegment | null {
+  for (const { key, segment } of listSegments(meta)) {
+    if (time > segment.from && time < segment.to) {
+      return { key, kind: segmentKind(key), segment, label: skipLabel(key) };
+    }
+  }
+  return null;
+}
+
+/** Opening/ending/recap ranges — where moment comments must stay out of the way. */
+export function blockedRanges(
+  meta: Record<string, unknown> | null | undefined
+): Segment[] {
+  return listSegments(meta)
+    .filter(({ key }) => segmentKind(key) !== null)
+    .map(({ segment }) => segment);
+}
+
+export interface ChapterCue {
+  startTime: number;
+  endTime: number;
+  text: string;
+}
+
+/**
+ * Chapter cues for the seek bar: the known segments plus "Bölüm" filler, so
+ * the whole timeline is covered and the slider splits cleanly. Empty when
+ * there is nothing worth marking.
+ */
+export function buildChapterCues(
+  meta: Record<string, unknown> | null | undefined,
+  duration: number
+): ChapterCue[] {
+  if (!duration || !Number.isFinite(duration) || duration <= 0) return [];
+
+  const marked = listSegments(meta)
+    .map(({ key, segment }) => ({ kind: segmentKind(key), segment }))
+    .filter(
+      (entry): entry is { kind: SegmentKind; segment: Segment } =>
+        entry.kind !== null && isPlausibleSegment(entry.segment, duration)
+    )
+    .sort((a, b) => a.segment.from - b.segment.from);
+
+  const cues: ChapterCue[] = [];
+  let cursor = 0;
+  for (const { kind, segment } of marked) {
+    const start = Math.max(segment.from, cursor);
+    const end = Math.min(segment.to, duration);
+    if (end - start < 1) continue; // overlaps the previous one
+    if (start - cursor >= 1) {
+      cues.push({ startTime: cursor, endTime: start, text: CONTENT_CHAPTER_LABEL });
+    }
+    cues.push({ startTime: start, endTime: end, text: CHAPTER_LABELS[kind] });
+    cursor = end;
+  }
+  if (cues.length === 0) return [];
+  if (duration - cursor >= 1) {
+    cues.push({ startTime: cursor, endTime: duration, text: CONTENT_CHAPTER_LABEL });
+  }
+  return cues;
+}
+
+// ---------------------------------------------------------------------------
+// Per-series auto-skip ("Bu seride openingi otomatik atla")
+// ---------------------------------------------------------------------------
+
+export const AUTO_SKIP_STORAGE_KEY = 'tau-auto-skip-opening';
+
+function readAutoSkipMap(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(AUTO_SKIP_STORAGE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readAutoSkip(seriesKey: string | number | null | undefined): boolean {
+  if (seriesKey === null || seriesKey === undefined || seriesKey === '') return false;
+  return readAutoSkipMap()[String(seriesKey)] === true;
+}
+
+export function writeAutoSkip(seriesKey: string | number, enabled: boolean): void {
+  const map = readAutoSkipMap();
+  if (enabled) map[String(seriesKey)] = true;
+  else delete map[String(seriesKey)];
+  try {
+    localStorage.setItem(AUTO_SKIP_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    /* storage full or blocked — the preference just does not stick */
+  }
+}
+
+export interface AutoSkipInput {
+  enabled: boolean;
+  /** Only signed most-sought answers: a bad signature gets random fake markers. */
+  trusted: boolean;
+  kind: SegmentKind | null;
+  episodeNumber: string | number | null | undefined;
+  segment: Segment;
+  duration?: number;
+}
+
+/**
+ * Openings only, and only from the second episode on, so a first-time viewer
+ * still hears the song and sees its Spotify card.
+ */
+export function shouldAutoSkip(input: AutoSkipInput): boolean {
+  if (!input.enabled || !input.trusted) return false;
+  if (input.kind !== 'opening') return false;
+  const episode = Number(input.episodeNumber);
+  if (!Number.isFinite(episode) || episode < 2) return false;
+  return isPlausibleSegment(input.segment, input.duration);
+}

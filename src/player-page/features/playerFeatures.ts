@@ -1,0 +1,50 @@
+/**
+ * `features` handshake (UX-ROADMAP step 4): the player tells the parent once
+ * per load which newer messages it understands, so the site can keep new UI
+ * hidden for older desktop builds that would ignore it.
+ *
+ * Byte-identical in tau-website and animecix-v2 — see skipSegments.ts.
+ */
+
+/** Bumped when a message's shape changes incompatibly. */
+export const PLAYER_FEATURES_VERSION = 1;
+
+export interface PlayerFeatures {
+  version: number;
+  /** Labelled skip button + per-series opening auto-skip with undo. */
+  smartSkip: boolean;
+  /** OP/ED chapters on the seek bar. */
+  chapters: boolean;
+  /** Player answers `{action:'getPlayerTime'}` with `{action:'playerTime'}`. */
+  playerTime: boolean;
+  /** Player posts `{action:'seekBatch'}` (step 1). */
+  seekBatch: boolean;
+  /** "Sahneyi yorumla" + `{action:'captureFrame'}` → `{action:'sceneCaptured'}` (step 5). */
+  sceneCapture: boolean;
+  /** Accepts `{action:'momentComments'}`, overlays them in the player (step 16). */
+  momentComments: boolean;
+  /** Clip mode + `{action:'clipRequest'}` / `{action:'openClip'}` (step 14, desktop only). */
+  clip: boolean;
+}
+
+export interface FeatureContext {
+  /** Desktop offline/library playback: canvas is tainted and nothing reports. */
+  offline: boolean;
+  live: boolean;
+  /** Only the desktop player-page ships clip mode. */
+  clipSupported: boolean;
+}
+
+export function buildFeatures(context: FeatureContext): PlayerFeatures {
+  const online = !context.offline;
+  return {
+    version: PLAYER_FEATURES_VERSION,
+    smartSkip: true,
+    chapters: true,
+    playerTime: true,
+    seekBatch: online && !context.live,
+    sceneCapture: online && !context.live,
+    momentComments: online && !context.live,
+    clip: context.clipSupported && online && !context.live,
+  };
+}
