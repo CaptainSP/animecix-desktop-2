@@ -46,7 +46,7 @@ import { buildChapterCues } from '../features/skipSegments';
 import { buildFeatures } from '../features/playerFeatures';
 import { markProgrammaticSeek } from '../features/seekCollector';
 import { readMomentPref, sanitizeMoments, writeMomentPref, type MomentComment } from '../features/momentComments';
-import { useBridgeMessages, useFeatureHandshake, useSeekReporting } from '../features/usePlayerBridge';
+import { useBridgeMessages, useFeatureHandshake, useSeekReporting, vidForEpisode } from '../features/usePlayerBridge';
 import './EmbedPlayer.css';
 import '../features/features.css';
 import { ClipButton, ClipMode, type ActiveCaption } from '../clip/ClipMode';
@@ -102,7 +102,10 @@ export function EmbedPlayer() {
 
   // UX-ROADMAP steps 1, 4, 5, 16 — see src/player-page/features/.
   useFeatureHandshake(buildFeatures({ offline: isOffline, live: isLive, clipSupported: true }));
-  useSeekReporting(playerRef, { enabled: onlineExtras, tauId: isOffline ? undefined : data?._id, vid });
+  // Episodes swapped in by changeVideo carry their own vid (the URL's is the first one's).
+  const switchedVidsRef = useRef(new Map<string, string | undefined>());
+  const episodeVid = vidForEpisode(data?._id, { id, vid }, switchedVidsRef.current);
+  useSeekReporting(playerRef, { enabled: onlineExtras, tauId: isOffline ? undefined : data?._id, vid: episodeVid });
   // UX-ROADMAP step 13: offline watch state + history/MAL sync (data._id = episodeId offline).
   useOfflineProgress(playerRef, isOffline ? data?._id : undefined, isOffline);
   const captureRef = useRef<(() => void) | null>(null);
@@ -127,7 +130,6 @@ export function EmbedPlayer() {
     if (!clipEnabled) setClipRange(null);
   }, [clipEnabled]);
   useEffect(() => {
-    setMomentItems([]);
     setClipRange(null);
   }, [data?._id]);
   const disableMoments = useCallback(() => {
@@ -182,8 +184,11 @@ export function EmbedPlayer() {
       }
       readyFiredRef.current = false;
       // Cleared here rather than on data._id: the site may post the next
-      // episode's map before its fetch lands, and that one must survive.
+      // episode's map and moment comments before its fetch lands, and those
+      // must survive.
       setRewatchMap(null);
+      setMomentItems([]);
+      switchedVidsRef.current.set(videoId, videoVid);
       fetchVideo(videoId, videoVid).then((result) => {
         if (result !== 'failed') return;
         // Nothing replaced the finished episode, so the viewer is still staring
@@ -671,7 +676,7 @@ export function EmbedPlayer() {
         <SceneCapture
           captureRef={captureRef}
           enabled={onlineExtras}
-          episode={{ tauId: data._id, videoId: vid }}
+          episode={{ tauId: data._id, videoId: episodeVid }}
           thumbnailsSrc={isOffline ? undefined : import.meta.env.VITE_API_BASE_URL + '/preview/' + id}
         />
         {clipEnabled && (

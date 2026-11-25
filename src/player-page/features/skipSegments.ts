@@ -255,7 +255,23 @@ export function findActiveSong(
     if (!music || typeof music !== 'object') continue;
     const song = music as Partial<SongData>;
     if (typeof song.title !== 'string' || typeof song.artist !== 'string') continue;
-    return song as SongData;
+    return safeSongLinks(song as SongData);
   }
   return null;
+}
+
+/** http(s) only — React does not block `javascript:` in href/src, it only warns. */
+function httpUrl(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The song card links out and shows cover art; drop any URL that is not http(s). */
+export function safeSongLinks<T extends { spotify_url?: unknown; cover_art?: unknown }>(song: T): T {
+  return { ...song, spotify_url: httpUrl(song.spotify_url), cover_art: httpUrl(song.cover_art) };
 }

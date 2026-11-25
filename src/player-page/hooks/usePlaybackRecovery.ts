@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { MediaPlayerInstance } from '@vidstack/react';
+import { markProgrammaticSeek } from '../features/seekCollector';
 
 /** How often to look at the playhead while we are waiting for playback to start. */
 const POLL_MS = 500;
@@ -66,6 +67,7 @@ export function usePlaybackRecovery(
       }
     }
 
+    markProgrammaticSeek();
     player.currentTime = target;
     player.play().catch(() => {});
   }, []);
@@ -77,12 +79,15 @@ export function usePlaybackRecovery(
     // load() restarts from zero, so carry the playhead over ourselves.
     const resumeAt = player.currentTime;
     media.preload = 'auto';
+    // The reload rewinds to 0 and then jumps back: neither is the viewer's seek.
+    markProgrammaticSeek();
     media.load();
 
     if (resumeAt > 1) {
       media.addEventListener(
         'loadeddata',
         () => {
+          markProgrammaticSeek();
           media.currentTime = resumeAt;
         },
         { once: true }

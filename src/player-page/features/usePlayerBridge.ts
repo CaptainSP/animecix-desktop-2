@@ -85,6 +85,23 @@ export function useBridgeMessages(
   }, [playerRef]);
 }
 
+/**
+ * The `?vid=` (site video id) of the episode on screen. changeVideo swaps
+ * episodes inside the same document, so the page URL's vid only describes
+ * the first one; later ones come from the vid each changeVideo carried.
+ * Unknown → undefined, and the site falls back to matching the tau id.
+ */
+export function vidForEpisode(
+  tauId: string | undefined,
+  initial: { id: string | undefined; vid: string | undefined },
+  switched: ReadonlyMap<string, string | undefined>
+): string | undefined {
+  if (!tauId) return undefined;
+  if (switched.has(tauId)) return switched.get(tauId);
+  if (switched.size === 0 || tauId === initial.id) return initial.vid;
+  return undefined;
+}
+
 export interface SeekReportingOptions {
   enabled: boolean;
   tauId: string | undefined;

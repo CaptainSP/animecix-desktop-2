@@ -1,6 +1,6 @@
 import { useMediaState } from '@vidstack/react';
 import type { MusicData, SkipMeta } from '../types';
-import { findActiveSong } from '../features/skipSegments';
+import { findActiveSong, safeSongLinks } from '../features/skipSegments';
 import './MusicInfo.css';
 
 interface MusicInfoProps {
@@ -29,6 +29,7 @@ export function MusicInfo({ meta }: MusicInfoProps) {
   }
 
   if (!activeMusic) return null;
+  activeMusic = safeSongLinks(activeMusic);
 
   return (
     <div className="music-info">
