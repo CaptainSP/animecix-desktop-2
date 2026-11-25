@@ -79,6 +79,7 @@ src/
 ├── renderer.ts          # Renderer process entry
 ├── auth/                # Deep link protocol (Google login callback)
 ├── cache/               # StreamCache (transparent + explicit), HlsMuxer, CacheEvictor
+├── clips/               # Clip download IPC (clips:download → Downloads/AnimeciX Klipler/)
 ├── download/            # Multi-threaded downloader, queue, tray, IPC handlers
 ├── integrations/        # Discord Rich Presence
 ├── library/             # Offline library manager (BrowserView overlay)
@@ -86,7 +87,8 @@ src/
 ├── network/             # Ad blocker, request interception, CDN header rewriting
 ├── offline/             # animecix-offline:// protocol handler
 ├── player/              # tau-player:// protocol handler
-├── player-page/         # React app for video player (Vidstack + JASSUB)
+├── player-page/         # React app for video player (Vidstack + JASSUB); features/ is byte-identical
+│                        #   with tau-website/src/components/features/, clip/ is desktop-only
 ├── power/               # Display keep-awake (powerSaveBlocker) during playback
 ├── storage/             # SQLite StorageService + schema
 ├── types/               # TypeScript type definitions
