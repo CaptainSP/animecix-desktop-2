@@ -22,6 +22,35 @@ interface MomentCommentsProps {
 }
 
 /**
+ * Line icons for the card (24 px grid, 1.75 stroke, round caps, currentColor) —
+ * the same drawing style as the site's reaction icons. No emoji glyphs: they
+ * render differently on every platform.
+ */
+function LineIcon({ d, className, size = 14 }: { d: string; className?: string; size?: number }) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+const ICON_COMMENT = 'M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z';
+const ICON_HEART = 'M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z';
+const ICON_CLOSE = 'M6 6l12 12M18 6L6 18';
+
+/**
  * In-player moment comment cards (UX-ROADMAP step 16). Rendered inside the
  * player so they survive fullscreen. Bottom right, above the skip button; on
  * narrow screens CSS turns the card into a one-line chip.
@@ -118,12 +147,12 @@ export function MomentComments({ items, active, meta, onDisable }: MomentComment
       <div className="moment-body">
         <span className="moment-user">{item.userName}</span>
         <span className="moment-text">
-          <span className="moment-chip-icon" aria-hidden="true">💬 </span>
+          <LineIcon className="moment-chip-icon" d={ICON_COMMENT} size={13} />{' '}
           {item.text}
         </span>
       </div>
       <span className="moment-likes" aria-label={`${item.likes} beğeni`}>
-        ❤ {item.likes}
+        <LineIcon className="moment-like-icon" d={ICON_HEART} size={12} /> {item.likes}
         {extra > 0 && <span className="moment-extra"> +{extra}</span>}
       </span>
       <button
@@ -141,7 +170,7 @@ export function MomentComments({ items, active, meta, onDisable }: MomentComment
           }
         }}
       >
-        ✕
+        <LineIcon d={ICON_CLOSE} size={12} />
       </button>
     </div>
   );
@@ -156,7 +185,9 @@ interface MomentCommentsCheckboxProps {
 export function MomentCommentsCheckbox({ defaultChecked, onChange }: MomentCommentsCheckboxProps) {
   return (
     <div className="vds-menu-item">
-      <span className="vds-menu-item-icon vds-icon moment-menu-icon" aria-hidden="true">💬</span>
+      <span className="vds-menu-item-icon vds-icon moment-menu-icon" aria-hidden="true">
+        <LineIcon d={ICON_COMMENT} size={18} />
+      </span>
       <div className="vds-menu-item-label">Anlık yorumlar</div>
       <DefaultMenuCheckbox
         label="Anlık yorumlar"
