@@ -8,6 +8,8 @@ import {
   CLIPS_FOLDER,
   MAX_CLIP_BYTES,
   buildClipFileUrl,
+  buildClipInfoUrl,
+  parseClipCdnUrl,
   parseClipDownloadRequest,
   reserveClipPath,
 } from './clip-download';
@@ -40,9 +42,14 @@ async function exists(candidate: string): Promise<boolean> {
 
 /**
  * Clip downloads (UX-ROADMAP step 14). The site asks for a clip by id; the
- * main process downloads `/secure/clips/<id>/file` with the window's own
- * session (so the login cookie goes along) into
- * Downloads/AnimeciX Klipler/. The renderer never supplies a URL or a path —
+ * main process asks the API (`/secure/clips/<id>`, window session so the login
+ * cookie goes along) for the clip's public tau CDN URL and downloads that into
+ * Downloads/AnimeciX Klipler/. When the API reports no URL (CDN host unknown)
+ * it falls back to `/secure/clips/<id>/file`, which then streams the bytes.
+ * The URL is taken from the API, never from the renderer, and is validated
+ * (parseClipCdnUrl) because the mirror host rotates and cannot be pinned.
+ * We read the JSON instead of following `/file`'s 302 so the target can be
+ * checked before any request goes out. The renderer never supplies a URL or a path —
  * the main window blocks off-site navigation and has no will-download
  * handler, so this is the only way a clip reaches disk.
  */
@@ -72,14 +79,13 @@ export function registerClipsIpc(deps: ClipsIpcDeps): void {
     sender: WebContents,
     request: NonNullable<ReturnType<typeof parseClipDownloadRequest>>
   ): Promise<ClipDownloadResult> {
-    const url = buildClipFileUrl(deps.siteUrl, request.clipId);
-    if (!url) return { ok: false, error: 'invalid' };
+    const fileUrl = buildClipFileUrl(deps.siteUrl, request.clipId);
+    const infoUrl = buildClipInfoUrl(deps.siteUrl, request.clipId);
+    if (!fileUrl || !infoUrl) return { ok: false, error: 'invalid' };
 
     let response: Response;
     try {
-      response = await sender.session.fetch(url, {
-        headers: { 'X-Animecix-Client': 'desktop' },
-      });
+      response = await fetchClip(sender, request.clipId, infoUrl, fileUrl);
     } catch {
       return { ok: false, error: 'network' };
     }
@@ -145,6 +151,37 @@ export function registerClipsIpc(deps: ClipsIpcDeps): void {
       notification.show();
     }
     return { ok: true, path: target, fileName: path.basename(target) };
+  }
+
+  /**
+   * CDN first; the API route when the clip has no usable public URL. A clip
+   * the API refuses (404/403) is reported as such rather than retried.
+   */
+  async function fetchClip(
+    sender: WebContents,
+    clipId: string,
+    infoUrl: string,
+    fileUrl: string
+  ): Promise<Response> {
+    const apiHeaders = { 'X-Animecix-Client': 'desktop' };
+    const info = await sender.session.fetch(infoUrl, { headers: apiHeaders });
+    if (info.status === 401 || info.status === 403 || info.status === 404) return info;
+    let cdnUrl: string | null = null;
+    if (info.ok) {
+      const body = (await info.json().catch((): null => null)) as { clip?: { url?: unknown } } | null;
+      cdnUrl = parseClipCdnUrl(body?.clip?.url, clipId);
+    }
+    if (cdnUrl) {
+      try {
+        // Public object: no API header; a redirect off the validated URL is refused.
+        const cdn = await sender.session.fetch(cdnUrl, { redirect: 'error' });
+        if (cdn.ok && cdn.body) return cdn;
+        console.warn('[clip] cdn download failed with status', cdn.status);
+      } catch (err) {
+        console.warn('[clip] cdn download failed:', err instanceof Error ? err.message : err);
+      }
+    }
+    return sender.session.fetch(fileUrl, { headers: apiHeaders });
   }
 
   ipcMain.handle(CLIP_CHANNELS.SHOW_IN_FOLDER, (_event, filePath: unknown) => {

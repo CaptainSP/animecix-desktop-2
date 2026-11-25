@@ -29,7 +29,9 @@ vi.mock('electron', () => {
 import { ipcMain, shell } from 'electron';
 import {
   buildClipFileUrl,
+  buildClipInfoUrl,
   isValidClipId,
+  parseClipCdnUrl,
   parseClipDownloadRequest,
   reserveClipPath,
   sanitizeClipFileName,
@@ -84,6 +86,21 @@ describe('clip-download helpers', () => {
     expect(buildClipFileUrl('not a url', CLIP_ID)).toBeNull();
   });
 
+  it('accepts only an https CDN URL for exactly this clip object', () => {
+    const ok = `https://cdn.irtau1.online/file/tau-video/clips/${CLIP_ID}.mp4`;
+    expect(buildClipInfoUrl('https://animecix.tv', CLIP_ID)).toBe(`https://animecix.tv/secure/clips/${CLIP_ID}`);
+    expect(parseClipCdnUrl(ok, CLIP_ID)).toBe(ok);
+    expect(parseClipCdnUrl(`https://other-mirror.one/file/tau-video/clips/${CLIP_ID}.mp4`, CLIP_ID)).not.toBeNull();
+    expect(parseClipCdnUrl(ok.replace('https:', 'http:'), CLIP_ID)).toBeNull();
+    expect(parseClipCdnUrl(ok.replace(CLIP_ID, 'b'.repeat(40)), CLIP_ID)).toBeNull();
+    expect(parseClipCdnUrl(`https://cdn.x.com/file/tau-video/videos/${CLIP_ID}.mp4`, CLIP_ID)).toBeNull();
+    expect(parseClipCdnUrl(`https://u:p@cdn.x.com/clips/${CLIP_ID}.mp4`, CLIP_ID)).toBeNull();
+    expect(parseClipCdnUrl(`https://cdn.x.com/clips/${CLIP_ID}.mp4?x=1`, CLIP_ID)).toBeNull();
+    expect(parseClipCdnUrl(`https://localhost/clips/${CLIP_ID}.mp4`, CLIP_ID)).toBeNull();
+    expect(parseClipCdnUrl(`https://169.254.169.254/clips/${CLIP_ID}.mp4`, CLIP_ID)).toBeNull();
+    expect(parseClipCdnUrl(42, CLIP_ID)).toBeNull();
+  });
+
   it('adds (2), (3) on name clashes and stays in the folder', async () => {
     const taken = new Set(['/d/Klip.mp4', '/d/Klip (2).mp4']);
     const result = await uniqueClipPath('/d', 'Klip', async (p) => taken.has(p));
@@ -113,10 +130,25 @@ describe('clips:download handler', () => {
     registerClipsIpc({ siteUrl: 'https://animecix.tv', downloadsDir: () => downloads });
   });
 
-  function makeEvent(response: Response | Error) {
-    const fetch = vi.fn(async () => {
-      if (response instanceof Error) throw response;
-      return response;
+  const CDN_URL = `https://cdn.irtau1.online/file/tau-video/clips/${CLIP_ID}.mp4`;
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  /**
+   * Routes the session fetch: `/file` → `response`, `/secure/clips/<id>` →
+   * `info` (default: ready clip without a CDN URL), anything else → `cdn`.
+   */
+  function makeEvent(
+    response: Response | Error,
+    info: () => Response | Error = () => json({ success: true, clip: { status: 'ready' } }),
+    cdn: () => Response | Error = () => new Response('', { status: 404 })
+  ) {
+    // `init` is part of the signature so tests can assert on it.
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      void init;
+      const result = url.endsWith('/file') ? response : url.includes('/secure/clips/') ? info() : cdn();
+      if (result instanceof Error) throw result;
+      return result;
     });
     const send = vi.fn();
     return { event: { sender: { session: { fetch }, send, isDestroyed: () => false } }, fetch, send };
@@ -143,7 +175,7 @@ describe('clips:download handler', () => {
       ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, request),
       ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, request),
     ])) as { path: string }[];
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/file'))).toHaveLength(1);
     expect(a.path).toBe(b.path);
   });
 
@@ -195,5 +227,51 @@ describe('clips:download handler', () => {
     };
     expect(await ipc.__invoke(CLIP_CHANNELS.SHOW_IN_FOLDER, {}, result.path)).toBe(true);
     expect(shell.showItemInFolder).toHaveBeenCalledWith(result.path);
+  });
+
+  it('downloads from the tau CDN URL the API reports, without the API header', async () => {
+    const { event, fetch } = makeEvent(
+      new Response('api'),
+      () => json({ success: true, clip: { status: 'ready', url: CDN_URL } }),
+      () => new Response('cdnbytes')
+    );
+    const result = (await ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, { clipId: CLIP_ID, fileName: 'k' })) as {
+      ok: boolean;
+      path: string;
+    };
+    expect(result.ok).toBe(true);
+    expect(readFileSync(result.path, 'utf8')).toBe('cdnbytes');
+    expect(fetch).toHaveBeenCalledWith(CDN_URL, { redirect: 'error' });
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/file'))).toBe(false);
+  });
+
+  it('ignores a CDN URL for another object and uses the API route', async () => {
+    const { event, fetch } = makeEvent(new Response('api'), () =>
+      json({ success: true, clip: { url: `https://evil.example/clips/${'b'.repeat(40)}.mp4` } })
+    );
+    const result = (await ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, { clipId: CLIP_ID, fileName: 'k' })) as {
+      path: string;
+    };
+    expect(readFileSync(result.path, 'utf8')).toBe('api');
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('evil.example'))).toBe(false);
+  });
+
+  it('falls back to the API route when the CDN fails or redirects', async () => {
+    for (const cdn of [() => new Response('', { status: 502 }), () => new TypeError('redirect')]) {
+      const { event } = makeEvent(new Response('api'), () => json({ clip: { url: CDN_URL } }), cdn);
+      const result = (await ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, { clipId: CLIP_ID, fileName: 'k' })) as {
+        path: string;
+      };
+      expect(readFileSync(result.path, 'utf8')).toBe('api');
+    }
+  });
+
+  it('reports a clip the API refuses without trying the file route', async () => {
+    const { event, fetch } = makeEvent(new Response('api'), () => json({ success: false }, 404));
+    expect(await ipc.__invoke(CLIP_CHANNELS.DOWNLOAD, event, { clipId: CLIP_ID, fileName: 'k' })).toEqual({
+      ok: false,
+      error: 'not_found',
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

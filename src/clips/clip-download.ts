@@ -63,6 +63,35 @@ export function buildClipFileUrl(siteUrl: string, clipId: string): string | null
   return `${base.origin}/secure/clips/${encodeURIComponent(clipId)}/file`;
 }
 
+/** The clip's JSON status route (`GET /secure/clips/<id>`), same origin rules. */
+export function buildClipInfoUrl(siteUrl: string, clipId: string): string | null {
+  const fileUrl = buildClipFileUrl(siteUrl, clipId);
+  return fileUrl ? fileUrl.slice(0, -'/file'.length) : null;
+}
+
+/**
+ * Validates the public CDN URL the API reports for a ready clip (`clip.url`).
+ * Clips live in tau's public video bucket and are served by tau's rotating
+ * mirror domains, so the host cannot be pinned; instead the URL must be
+ * https, carry no credentials, and point at exactly this clip's object
+ * (`…/clips/<id>.mp4`). Anything else is ignored and the download falls back
+ * to the API's `/file` route.
+ */
+export function parseClipCdnUrl(value: unknown, clipId: string): string | null {
+  if (typeof value !== 'string' || !isValidClipId(clipId)) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.search) return null;
+  const host = url.hostname.toLowerCase();
+  if (host === 'localhost' || !host.includes('.') || /^[\d.]+$/.test(host) || host.startsWith('[')) return null;
+  if (!url.pathname.endsWith(`/clips/${clipId}.mp4`)) return null;
+  return url.toString();
+}
+
 /**
  * `dir/name.mp4`, or `dir/name (2).mp4`, `(3)`… when taken. The result is
  * always directly inside `dir`.
