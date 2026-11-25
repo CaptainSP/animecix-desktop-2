@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useLibraryData, useEpisodeData } from '../hooks/useLibraryData';
+import { useLibraryData } from '../hooks/useLibraryData';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { InternetBanner } from './InternetBanner';
 import { SearchBar } from './SearchBar';
@@ -7,19 +7,19 @@ import { AnimeGrid } from './AnimeGrid';
 import { EmptyState } from './EmptyState';
 
 export function LibraryApp() {
-  const { animes, loading, error, refresh } = useLibraryData();
+  const { groups, loading, error, refresh } = useLibraryData();
   const { isOnline } = useNetworkStatus();
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedAnime, setExpandedAnime] = useState<string | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
-  const filteredAnimes = useMemo(() => {
-    if (!searchQuery.trim()) return animes;
-    const q = searchQuery.toLowerCase();
-    return animes.filter((a) => a.animeTitle.toLowerCase().includes(q));
-  }, [animes, searchQuery]);
+  const filteredGroups = useMemo(() => {
+    if (!searchQuery.trim()) return groups;
+    const q = searchQuery.toLocaleLowerCase('tr');
+    return groups.filter((g) => g.animeTitle.toLocaleLowerCase('tr').includes(q));
+  }, [groups, searchQuery]);
 
-  const handleCardClick = (animeTitle: string) => {
-    setExpandedAnime((prev) => (prev === animeTitle ? null : animeTitle));
+  const handleCardClick = (key: string) => {
+    setExpandedKey((prev) => (prev === key ? null : key));
   };
 
   const handleGoToWebsite = async () => {
@@ -32,7 +32,7 @@ export function LibraryApp() {
     } else {
       await window.animecix?.deleteCache(episodeId);
     }
-    refresh();
+    void refresh(true);
   };
 
   if (loading) {
@@ -90,12 +90,12 @@ export function LibraryApp() {
           padding: '0 32px 32px',
         }}
       >
-        {filteredAnimes.length === 0 ? (
+        {filteredGroups.length === 0 ? (
           <EmptyState hasSearch={searchQuery.length > 0} />
         ) : (
           <AnimeGrid
-            animes={filteredAnimes}
-            expandedAnime={expandedAnime}
+            groups={filteredGroups}
+            expandedKey={expandedKey}
             onCardClick={handleCardClick}
             onDeleteEpisode={handleDeleteEpisode}
           />

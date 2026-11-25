@@ -32,6 +32,7 @@ import { useLiveMode } from '../hooks/useLiveMode';
 import { useQualityGuard } from '../hooks/useQualityGuard';
 import { usePlaybackRecovery } from '../hooks/usePlaybackRecovery';
 import { useKeepAwake } from '../hooks/useKeepAwake';
+import { useOfflineProgress } from '../hooks/useOfflineProgress';
 import { readPreferredQualityHeight } from './preferredQuality';
 import { PlayerStorage } from './playerStorage';
 import type { Video, SkipMeta } from '../types';
@@ -100,6 +101,8 @@ export function EmbedPlayer() {
   // UX-ROADMAP steps 1, 4, 5, 16 — see src/player-page/features/.
   useFeatureHandshake(buildFeatures({ offline: isOffline, live: isLive, clipSupported: true }));
   useSeekReporting(playerRef, { enabled: onlineExtras, tauId: isOffline ? undefined : data?._id, vid });
+  // UX-ROADMAP step 13: offline watch state + history/MAL sync (data._id = episodeId offline).
+  useOfflineProgress(playerRef, isOffline ? data?._id : undefined, isOffline);
   const captureRef = useRef<(() => void) | null>(null);
   const [momentItems, setMomentItems] = useState<MomentComment[]>([]);
   const [momentsOn, setMomentsOn] = useState(readMomentPref);

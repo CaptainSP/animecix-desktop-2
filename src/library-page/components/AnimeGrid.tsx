@@ -1,44 +1,45 @@
 import React, { useRef, useEffect } from 'react';
-import type { LibraryAnime } from '../types';
+import type { LibraryGroup } from '../types';
 import { AnimePosterCard } from './AnimePosterCard';
 import { EpisodeListExpand } from './EpisodeListExpand';
 
 interface Props {
-  animes: LibraryAnime[];
-  expandedAnime: string | null;
-  onCardClick: (animeTitle: string) => void;
+  groups: LibraryGroup[];
+  expandedKey: string | null;
+  onCardClick: (key: string) => void;
   onDeleteEpisode: (episodeId: string, source: 'download' | 'cache') => void;
 }
 
-export function AnimeGrid({ animes, expandedAnime, onCardClick, onDeleteEpisode }: Props) {
+export function AnimeGrid({ groups, expandedKey, onCardClick, onDeleteEpisode }: Props) {
   const gridRef = useRef<HTMLDivElement>(null);
   const colCount = useColumnCount(gridRef);
+  const expanded = groups.find((g) => g.key === expandedKey) ?? null;
 
   const items: React.ReactNode[] = [];
 
-  animes.forEach((anime, idx) => {
+  groups.forEach((group, idx) => {
     items.push(
       <AnimePosterCard
-        key={anime.animeTitle}
-        anime={anime}
-        isExpanded={expandedAnime === anime.animeTitle}
-        onClick={() => onCardClick(anime.animeTitle)}
+        key={group.key}
+        group={group}
+        isExpanded={expandedKey === group.key}
+        onClick={() => onCardClick(group.key)}
       />
     );
 
     // Insert expand panel after the last card in the current row
-    const isLastInRow = (idx + 1) % colCount === 0 || idx === animes.length - 1;
-    const rowContainsExpanded = expandedAnime != null && (() => {
+    const isLastInRow = (idx + 1) % colCount === 0 || idx === groups.length - 1;
+    const rowContainsExpanded = expanded != null && (() => {
       const rowStart = Math.floor(idx / colCount) * colCount;
-      const rowEnd = Math.min(rowStart + colCount, animes.length);
-      return animes.slice(rowStart, rowEnd).some((a) => a.animeTitle === expandedAnime);
+      const rowEnd = Math.min(rowStart + colCount, groups.length);
+      return groups.slice(rowStart, rowEnd).some((g) => g.key === expanded.key);
     })();
 
-    if (isLastInRow && rowContainsExpanded) {
+    if (isLastInRow && rowContainsExpanded && expanded) {
       items.push(
         <EpisodeListExpand
-          key={`expand-${expandedAnime}`}
-          animeTitle={expandedAnime!}
+          key={`expand-${expanded.key}`}
+          group={expanded}
           onDeleteEpisode={onDeleteEpisode}
         />
       );
