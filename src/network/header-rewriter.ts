@@ -1,4 +1,5 @@
 import {
+  CLIENT_HEADER,
   HEADER_RULES,
   matchesHeaderRule,
   CDN_ACAO_URL_PATTERNS,
@@ -42,6 +43,9 @@ export function setupHeaderRewriter(): void {
         }
         if (rule.headers.userAgent) {
           requestHeaders['User-Agent'] = rule.headers.userAgent;
+        }
+        if (rule.headers.client) {
+          requestHeaders[CLIENT_HEADER] = rule.headers.client;
         }
       }
 

@@ -114,3 +114,14 @@ describe('ACAO override scope (Turnstile-safe)', () => {
     expect(isVideoCdnUrl('not a url')).toBe(false);
   });
 });
+
+describe('clip API desktop header (UX step 14)', () => {
+  it('tags only the site /secure/clips routes', () => {
+    const host = new URL(import.meta.env.VITE_SITE_URL).hostname;
+    const rule = matchesHeaderRule(`https://${host}/secure/clips/abc123/file`, HEADER_RULES);
+    expect(rule?.headers.client).toBe('desktop');
+    expect(matchesHeaderRule(`https://${host}/secure/comments`, HEADER_RULES)).toBeNull();
+    expect(matchesHeaderRule('https://challenges.cloudflare.com/secure/clips', HEADER_RULES)).toBeNull();
+  });
+});
+
