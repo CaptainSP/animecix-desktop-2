@@ -40,6 +40,8 @@ import { useColorExtraction } from '../hooks/useColorExtraction';
 import { SmartSkip } from '../features/SmartSkip';
 import { SceneCapture, SceneCaptureButton } from '../features/SceneCapture';
 import { MomentComments, MomentCommentsCheckbox } from '../features/MomentCommentsOverlay';
+import { RewatchMapOverlay } from '../features/RewatchMapOverlay';
+import { sanitizeRewatchMap, type RewatchMap } from '../features/rewatchMap';
 import { buildChapterCues } from '../features/skipSegments';
 import { buildFeatures } from '../features/playerFeatures';
 import { markProgrammaticSeek } from '../features/seekCollector';
@@ -106,6 +108,7 @@ export function EmbedPlayer() {
   const captureRef = useRef<(() => void) | null>(null);
   const [momentItems, setMomentItems] = useState<MomentComment[]>([]);
   const [momentsOn, setMomentsOn] = useState(readMomentPref);
+  const [rewatchMap, setRewatchMap] = useState<RewatchMap | null>(null);
   // Clip mode (step 14): only for signed-in active members, as told by the site.
   const [clipAllowed, setClipAllowed] = useState(false);
   const [clipRange, setClipRange] = useState<ClipRange | null>(null);
@@ -113,6 +116,7 @@ export function EmbedPlayer() {
     onCaptureFrame: () => captureRef.current?.(),
     onMomentComments: (items) => setMomentItems(sanitizeMoments(items)),
     onClipAllowed: setClipAllowed,
+    onRewatchMap: (message) => setRewatchMap(sanitizeRewatchMap(message)),
     onOpenClip: (start, end) => {
       const range = rangeFromParent(start, end, playerRef.current?.duration);
       if (range) setClipRange(range);
@@ -177,6 +181,9 @@ export function EmbedPlayer() {
         player.currentTime = 0;
       }
       readyFiredRef.current = false;
+      // Cleared here rather than on data._id: the site may post the next
+      // episode's map before its fetch lands, and that one must survive.
+      setRewatchMap(null);
       fetchVideo(videoId, videoVid).then((result) => {
         if (result !== 'failed') return;
         // Nothing replaced the finished episode, so the viewer is still staring
@@ -680,6 +687,7 @@ export function EmbedPlayer() {
           meta={meta as Record<string, unknown> | null}
           onDisable={disableMoments}
         />
+        <RewatchMapOverlay map={rewatchMap} active={onlineExtras} />
         <MusicInfo meta={meta} />
         {navInfo && (
           <NavigationButtons

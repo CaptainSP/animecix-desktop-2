@@ -1,4 +1,4 @@
-/* UX-ROADMAP steps 4, 5, 16 — byte-identical in both player copies. */
+/* UX-ROADMAP steps 4, 5, 13, 16 — byte-identical in both player copies. */
 
 /* ---- Smart skip (step 4) ------------------------------------------------ */
 .skip-group {
@@ -255,8 +255,82 @@
   }
 }
 
+/* ---- Rewatch map (step 13) ---------------------------------------------- */
+/* Positioned over the time slider by RewatchMapOverlay (measured in px). */
+.rewatch-map {
+  position: absolute;
+  z-index: 999997;
+  pointer-events: none;
+}
+
+.rewatch-map-wave {
+  display: block;
+  overflow: visible;
+}
+
+.rewatch-map-wave path {
+  fill: rgba(255, 255, 255, 0.18);
+}
+
+.rewatch-map-peak {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.rewatch-map-peak::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35);
+  transition: transform 150ms ease;
+}
+
+.rewatch-map-peak:hover::before,
+.rewatch-map-peak:focus-visible::before {
+  transform: scale(1.35);
+}
+
+.rewatch-map-peak:focus-visible {
+  outline: none;
+}
+
+.rewatch-map-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(10, 10, 10, 0.86);
+  color: #fff;
+  font: 600 12px/1.2 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.rewatch-map-tip-start {
+  left: 0;
+  transform: translateX(-4px);
+}
+
+.rewatch-map-tip-end {
+  left: auto;
+  right: 0;
+  transform: translateX(4px);
+}
+
 /* Never in live mode (the class sits on the player root). */
 .live-mode .moment-card,
+.live-mode .rewatch-map,
 .live-mode .scene-capture-button {
   display: none !important;
 }

@@ -5,7 +5,7 @@ import type { PlayerFeatures } from './playerFeatures';
 import { SEEK_FLUSH_INTERVAL_MS, seekCollector } from './seekCollector';
 
 /**
- * Newer parent ↔ player messages (UX-ROADMAP steps 1, 3, 4, 5, 14, 16),
+ * Newer parent ↔ player messages (UX-ROADMAP steps 1, 3, 4, 5, 13, 14, 16),
  * kept out of useParentMessages so the two player copies' long legacy chains
  * stay untouched. Message shapes are listed in the scratchpad CONTRACTS.md
  * ("Oynatıcı mesajları") and in tau-website/CLAUDE.md.
@@ -22,6 +22,8 @@ export interface BridgeHandlers {
   onOpenClip?: (start: number, end: number) => void;
   /** `{action:'clipAllowed', value}` — signed-in active member. */
   onClipAllowed?: (value: boolean) => void;
+  /** `{action:'rewatchMap', ...}` — the whole raw message, validated by the receiver. */
+  onRewatchMap?: (message: unknown) => void;
 }
 
 /** Sends `{action:'features', ...}` once per load and again when it changes. */
@@ -70,6 +72,9 @@ export function useBridgeMessages(
           if (Number.isFinite(start) && Number.isFinite(end)) current.onOpenClip?.(start, end);
           break;
         }
+        case 'rewatchMap':
+          current.onRewatchMap?.(data);
+          break;
         case 'clipAllowed':
           current.onClipAllowed?.(data.value === true);
           break;

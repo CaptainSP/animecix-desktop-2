@@ -25,6 +25,8 @@ export interface PlayerFeatures {
   momentComments: boolean;
   /** Clip mode + `{action:'clipRequest'}` / `{action:'openClip'}` (step 14, desktop only). */
   clip: boolean;
+  /** Accepts `{action:'rewatchMap'}`, draws the rewatch wave above the seek bar (step 13). */
+  rewatchMap: boolean;
 }
 
 export interface FeatureContext {
@@ -46,5 +48,6 @@ export function buildFeatures(context: FeatureContext): PlayerFeatures {
     sceneCapture: online && !context.live,
     momentComments: online && !context.live,
     clip: context.clipSupported && online && !context.live,
+    rewatchMap: online && !context.live,
   };
 }
