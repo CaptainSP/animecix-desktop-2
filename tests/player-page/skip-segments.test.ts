@@ -3,6 +3,7 @@ import {
   AUTO_SKIP_STORAGE_KEY,
   blockedRanges,
   buildChapterCues,
+  findActiveSong,
   findActiveSegment,
   isPlausibleSegment,
   listSegments,
@@ -130,5 +131,25 @@ describe('features handshake', () => {
     expect(offline).toMatchObject({ sceneCapture: false, seekBatch: false, momentComments: false, clip: false });
     const live = buildFeatures({ offline: false, live: true, clipSupported: false });
     expect(live).toMatchObject({ sceneCapture: false, chapters: true, smartSkip: true, clip: false });
+  });
+});
+
+describe('in-episode songs', () => {
+  const meta = {
+    ...META,
+    songs: [
+      { start: 600, end: 690, music: { title: 'Insert', artist: 'Z' } },
+      { start: 700, end: 650, music: { title: 'Bad', artist: 'Z' } },
+    ],
+  };
+
+  it('finds the song playing now', () => {
+    expect(findActiveSong(meta, 620)?.title).toBe('Insert');
+    expect(findActiveSong(meta, 690)).toBeNull();
+    expect(findActiveSong(META, 620)).toBeNull();
+  });
+
+  it('never becomes a skip segment', () => {
+    expect(findActiveSegment(meta, 620)).toBeNull();
   });
 });

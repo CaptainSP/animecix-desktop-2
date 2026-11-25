@@ -1,5 +1,6 @@
 import { useMediaState } from '@vidstack/react';
 import type { MusicData, SkipMeta } from '../types';
+import { findActiveSong } from '../features/skipSegments';
 import './MusicInfo.css';
 
 interface MusicInfoProps {
@@ -22,6 +23,9 @@ export function MusicInfo({ meta }: MusicInfoProps) {
     activeMusic = introMusic;
   } else if (outro && outroMusic && currentTime >= outro.from && currentTime < outro.to) {
     activeMusic = outroMusic;
+  } else {
+    // In-episode songs (UX-ROADMAP step 9): same card, from meta.songs[].
+    activeMusic = findActiveSong(meta as Record<string, unknown>, currentTime);
   }
 
   if (!activeMusic) return null;

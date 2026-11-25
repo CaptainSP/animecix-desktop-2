@@ -226,3 +226,36 @@ export function shouldAutoSkip(input: AutoSkipInput): boolean {
   if (!Number.isFinite(episode) || episode < 2) return false;
   return isPlausibleSegment(input.segment, input.duration);
 }
+
+// ---------------------------------------------------------------------------
+// In-episode songs (step 9). Carried as `meta.songs[]` with start/end — never
+// top-level from/to, or listSegments() would turn them into skip buttons.
+// ---------------------------------------------------------------------------
+
+export interface SongData {
+  title: string;
+  artist: string;
+  album?: string;
+  spotify_url?: string;
+  cover_art?: string;
+}
+
+/** The in-episode song playing at `time`, if the meta lists one. */
+export function findActiveSong(
+  meta: Record<string, unknown> | null | undefined,
+  time: number
+): SongData | null {
+  const songs = meta?.songs;
+  if (!Array.isArray(songs)) return null;
+  for (const entry of songs) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { start, end, music } = entry as { start?: unknown; end?: unknown; music?: unknown };
+    if (typeof start !== 'number' || typeof end !== 'number' || !(end > start)) continue;
+    if (time < start || time >= end) continue;
+    if (!music || typeof music !== 'object') continue;
+    const song = music as Partial<SongData>;
+    if (typeof song.title !== 'string' || typeof song.artist !== 'string') continue;
+    return song as SongData;
+  }
+  return null;
+}
