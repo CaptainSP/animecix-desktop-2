@@ -46,6 +46,8 @@ import { readMomentPref, sanitizeMoments, writeMomentPref, type MomentComment } 
 import { useBridgeMessages, useFeatureHandshake, useSeekReporting } from '../features/usePlayerBridge';
 import './EmbedPlayer.css';
 import '../features/features.css';
+import { ClipButton, ClipMode, type ActiveCaption } from '../clip/ClipMode';
+import { initialRange, rangeFromParent, type ClipRange } from '../clip/clipRange';
 
 const regionNamesInTurkish = new Intl.DisplayNames(['tr'], {
   type: 'language',
@@ -96,17 +98,30 @@ export function EmbedPlayer() {
   const onlineExtras = !isOffline && !isLive;
 
   // UX-ROADMAP steps 1, 4, 5, 16 — see src/player-page/features/.
-  useFeatureHandshake(buildFeatures({ offline: isOffline, live: isLive, clipSupported: false }));
+  useFeatureHandshake(buildFeatures({ offline: isOffline, live: isLive, clipSupported: true }));
   useSeekReporting(playerRef, { enabled: onlineExtras, tauId: isOffline ? undefined : data?._id, vid });
   const captureRef = useRef<(() => void) | null>(null);
   const [momentItems, setMomentItems] = useState<MomentComment[]>([]);
   const [momentsOn, setMomentsOn] = useState(readMomentPref);
+  // Clip mode (step 14): only for signed-in active members, as told by the site.
+  const [clipAllowed, setClipAllowed] = useState(false);
+  const [clipRange, setClipRange] = useState<ClipRange | null>(null);
   useBridgeMessages(playerRef, {
     onCaptureFrame: () => captureRef.current?.(),
     onMomentComments: (items) => setMomentItems(sanitizeMoments(items)),
+    onClipAllowed: setClipAllowed,
+    onOpenClip: (start, end) => {
+      const range = rangeFromParent(start, end, playerRef.current?.duration);
+      if (range) setClipRange(range);
+    },
   });
+  const clipEnabled = clipAllowed && onlineExtras;
+  useEffect(() => {
+    if (!clipEnabled) setClipRange(null);
+  }, [clipEnabled]);
   useEffect(() => {
     setMomentItems([]);
+    setClipRange(null);
   }, [data?._id]);
   const disableMoments = useCallback(() => {
     writeMomentPref(false);
@@ -188,6 +203,19 @@ export function EmbedPlayer() {
       })),
     [data]
   );
+
+  // Clip mode: the caption on screen, as data.subs[i] (its id is animecix-js Caption.id).
+  const getActiveCaption = useCallback((): ActiveCaption | null => {
+    const player = playerRef.current;
+    if (!player || !data) return null;
+    const active = player.textTracks
+      .toArray()
+      .find((t) => (t.kind === 'subtitles' || t.kind === 'captions') && t.mode === 'showing');
+    if (!active) return null;
+    const index = tracks.findIndex((t) => t.src === active.src);
+    const sub = index === -1 ? undefined : data.subs[index];
+    return sub ? { id: sub.id, label: tracks[index].label } : null;
+  }, [data, tracks]);
 
   // Only one track per kind may be default. Marking every same-language track
   // default made the player wait on all of them before it could start.
@@ -585,7 +613,21 @@ export function EmbedPlayer() {
                 )}
               </>
             ),
-            beforeFullscreenButton: onlineExtras ? <SceneCaptureButton captureRef={captureRef} /> : null,
+            beforeFullscreenButton: onlineExtras ? (
+              <>
+                {clipEnabled && (
+                  <ClipButton
+                    onPress={() => {
+                      const player = playerRef.current;
+                      setClipRange((current) =>
+                        current ? null : initialRange(player?.currentTime ?? 0, player?.duration)
+                      );
+                    }}
+                  />
+                )}
+                <SceneCaptureButton captureRef={captureRef} />
+              </>
+            ) : null,
             settingsMenuItemsEnd: (
               <>
                 <CaptionStylesMenu />
@@ -622,6 +664,13 @@ export function EmbedPlayer() {
           episode={{ tauId: data._id, videoId: vid }}
           thumbnailsSrc={isOffline ? undefined : import.meta.env.VITE_API_BASE_URL + '/preview/' + id}
         />
+        {clipEnabled && (
+          <ClipMode
+            range={clipRange}
+            onRangeChange={setClipRange}
+            getActiveCaption={getActiveCaption}
+          />
+        )}
         <MomentComments
           items={momentItems}
           active={momentsOn && onlineExtras}

@@ -1,0 +1,91 @@
+/* Desktop clip mode (UX-ROADMAP step 14). Top-left so it clears the skip
+   button, moment cards (bottom right) and the music card (bottom left). */
+.clip-panel {
+  position: absolute;
+  top: clamp(14px, 4vh, 28px);
+  left: clamp(16px, 3vw, 32px);
+  z-index: 1000001;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(10, 10, 10, 0.86);
+  color: #fff;
+  font: 500 13px/1.3 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.clip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.clip-label {
+  width: 72px;
+  opacity: 0.8;
+}
+
+.clip-time {
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.clip-panel button {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.clip-panel button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.clip-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.clip-panel .clip-primary {
+  background: #fff;
+  color: #0a0a0a;
+  font-weight: 700;
+}
+
+.clip-panel .clip-primary:hover:not(:disabled) {
+  background: #f0f0f0;
+}
+
+.clip-meta {
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.clip-invalid {
+  color: #ff8a80;
+}
+
+.clip-captions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.clip-actions {
+  justify-content: flex-end;
+}
+
+.live-mode .clip-panel,
+.live-mode .clip-button {
+  display: none !important;
+}
