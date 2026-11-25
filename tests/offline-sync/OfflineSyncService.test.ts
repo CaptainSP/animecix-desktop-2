@@ -97,10 +97,43 @@ describe('OfflineSyncService', () => {
     expect(store.queue.find((q) => q.kind === 'progress')?.status).toBe('pending');
   });
 
-  it('keeps a film\'s local progress without queueing history sync', () => {
-    expect(svc.report({ episodeId: '42', time: 600, duration: 5400 })).toBe(true);
+  it('queues a film\'s progress exactly as the site reports a movie video', () => {
+    expect(svc.report({ episodeId: '42', time: 600, duration: 5400.4 })).toBe(true);
     expect(store.progress.get('42')?.position).toBe(600);
+    const progress = store.queue.filter((q) => q.kind === 'progress');
+    expect(progress).toHaveLength(1);
+    expect(JSON.parse(progress[0].payload)).toEqual({ titleId: 42, seasonNumber: null, episodeNumber: null, time: 600000, duration: 5400 });
+    // Site rule: the first minute and ≥ 95 % are reported as 0.
+    svc.report({ episodeId: '42', time: 30, duration: 5400 });
+    expect(JSON.parse(store.queue.filter((q) => q.kind === 'progress')[0].payload).time).toBe(0);
+    expect(store.queue.filter((q) => q.kind === 'put_title')).toHaveLength(0);
+  });
+
+  it('queues a film\'s put-title once (single MAL attempt) and flushes it first', async () => {
+    store.info.set('42', { animeTitle: 'Film', posterUrl: 'https://f' });
+    svc.report({ episodeId: '42', time: 5200, duration: 5400 });
+    svc.report({ episodeId: '42', time: 5390, duration: 5400 });
+    svc.report({ episodeId: '42', time: 100, duration: 5400 });
+    svc.report({ episodeId: '42', time: 5300, duration: 5400 });
+    const puts = store.queue.filter((q) => q.kind === 'put_title');
+    expect(puts).toHaveLength(1);
+    expect(JSON.parse(puts[0].payload)).toMatchObject({
+      id: 42, name: 'Film', poster: 'https://f', season: null, seasons: null,
+      videos: [{ title_id: 42, season_num: null, episode_num: null }],
+    });
+    expect(JSON.parse(store.queue.filter((q) => q.kind === 'progress')[0].payload).time).toBe(0);
+    expect(await svc.flush()).toBe(2);
+    expect(post.mock.calls.map((c) => c[0])).toEqual(['/secure/history/put-title', '/secure/history/report-current-time']);
+    post.mockClear();
+    expect(await svc.flush()).toBe(0);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a film without an account or with record_history off', () => {
+    store.account = { userId: '7', recordHistory: false };
+    svc.report({ episodeId: '42', time: 5390, duration: 5400 });
     expect(store.queue).toHaveLength(0);
+    expect(store.progress.get('42')?.watched).toBe(true);
   });
 
   it('keeps items pending while offline and retries network failures later', async () => {

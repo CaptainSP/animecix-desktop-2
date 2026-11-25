@@ -26,6 +26,13 @@ const WATCHED_TAIL_SEC = 90;
 const MAX_DURATION_SEC = 6 * 60 * 60;
 
 const MINUTE = 60;
+
+/**
+ * Films mirror the site's player.service logTimeWatched: ≥ 95 % played or the
+ * first minute is reported as time 0 ("finished" / "not really started").
+ */
+const SITE_FULLY_WATCHED_RATIO = 0.95;
+const SITE_MIN_REPORTED_SEC = 60;
 const RETRY_STEPS_SEC = [1 * MINUTE, 5 * MINUTE, 15 * MINUTE, 60 * MINUTE];
 /** put_title gives up after this many failures (≈ several days offline is fine: offline ≠ failure). */
 const MAX_PUT_TITLE_ATTEMPTS = 30;
@@ -107,9 +114,10 @@ export class OfflineSyncService {
       updatedAt: now,
     });
 
-    // Films keep their local watch state ("Devam et", watched mark, cleanup);
-    // history/MAL sync is episode-shaped (title/season/episode), so they skip it.
     const account = store.getSyncAccount();
+    if (isFilm && account?.recordHistory) {
+      this.queueFilm(input.episodeId, account.userId, time, duration, watched && !previous?.watched, now);
+    }
     if (ref && account?.recordHistory) {
       store.upsertProgressSync(input.episodeId, account.userId, JSON.stringify({
         titleId: Number(ref.titleId),
@@ -126,6 +134,40 @@ export class OfflineSyncService {
     }
     if (watched && !previous?.watched) this.deps.onWatched?.(input.episodeId);
     return true;
+  }
+
+  /**
+   * Films use the exact bodies the site sends for a movie video, whose
+   * season_num/episode_num are null: report-current-time with
+   * seasonNumber/episodeNumber null (time in ms, site's 95 %/60 s rule) and,
+   * once watched, put-title with videos[0] episode_num null (animecix-js then
+   * calls the MAL update with that, attempts:1 — same as the site).
+   */
+  private queueFilm(episodeId: string, userId: string, time: number, duration: number, becameWatched: boolean, now: number): void {
+    const { store } = this.deps;
+    const titleId = Number(episodeId);
+    const fullyWatched = duration > 0 && time >= SITE_FULLY_WATCHED_RATIO * duration;
+    const reported = fullyWatched || time < SITE_MIN_REPORTED_SEC ? 0 : time;
+    store.upsertProgressSync(episodeId, userId, JSON.stringify({
+      titleId,
+      seasonNumber: null,
+      episodeNumber: null,
+      time: Math.round(reported * MS_PER_SECOND),
+      ...(duration > 0 ? { duration: Math.round(duration) } : {}),
+    }), now);
+    if (becameWatched) {
+      const info = store.getEpisodeInfo(episodeId);
+      store.insertPutTitleSync(episodeId, userId, JSON.stringify({
+        id: titleId,
+        name: info?.animeTitle ?? '',
+        poster: info?.posterUrl ?? '',
+        date: now * 1000,
+        offline: true,
+        season: null,
+        seasons: null,
+        videos: [{ title_id: titleId, season_num: null, episode_num: null }],
+      }), now);
+    }
   }
 
   /**
