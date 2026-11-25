@@ -4,7 +4,7 @@
 // See: animecix-v2/src/types/animecix-api.d.ts
 
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AnimecixAPI, DownloadProgress, PushNotification } from './types/animecix-api';
+import type { AnimecixAPI, ClipDownloadProgress, DownloadProgress, PushNotification } from './types/animecix-api';
 import { PUSH_CHANNELS } from './notifications/push.types';
 import { UPDATER_CHANNELS } from './types/updater.js';
 import { usesNativeFrame } from './window/window-frame';
@@ -144,6 +144,20 @@ const api: AnimecixAPI = {
   hideLibrary: () => ipcRenderer.invoke('library:hide'),
   playOfflineEpisode: (episodeId: string) => ipcRenderer.invoke('library:playEpisode', episodeId),
   getOfflineVideoData: () => ipcRenderer.invoke('library:getOfflineVideoData'),
+
+  // --- Clips (UX-ROADMAP step 14) ---
+  // The site only shows the clip panel when this exists, so older desktop
+  // builds keep the web behaviour (no download).
+  clips: {
+    download: (request: { clipId: string; fileName: string }) =>
+      ipcRenderer.invoke('clips:download', request),
+    showInFolder: (filePath: string) => ipcRenderer.invoke('clips:showInFolder', filePath),
+    onProgress: (cb: (progress: ClipDownloadProgress) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, progress: ClipDownloadProgress) => cb(progress);
+      ipcRenderer.on('clips:progress', handler);
+      return () => ipcRenderer.removeListener('clips:progress', handler);
+    },
+  },
 
   // --- Push notifications (Phase 9) ---
   // animecix.tv reads the token and POSTs it to secure/devices/push-token with

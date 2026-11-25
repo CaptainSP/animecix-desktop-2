@@ -71,6 +71,27 @@ export interface PushNotification {
   image: string | null;
 }
 
+// Clip downloads (UX-ROADMAP step 14). Present only in builds that ship it —
+// the site checks `window.animecix?.clips` before showing the clip panel.
+export interface ClipDownloadProgress {
+  clipId: string;
+  received: number;
+  total: number; // 0 when the server sent no Content-Length
+  done?: true;
+}
+
+export type ClipDownloadResult =
+  | { ok: true; path: string; fileName: string }
+  | { ok: false; error: 'invalid' | 'not_found' | 'forbidden' | 'too_large' | 'network' | 'http'; status?: number };
+
+export interface ClipsApi {
+  // Downloads /secure/clips/<clipId>/file into Downloads/AnimeciX Klipler/.
+  download: (request: { clipId: string; fileName: string }) => Promise<ClipDownloadResult>;
+  // Only reveals files this app downloaded. Resolves false otherwise.
+  showInFolder: (filePath: string) => Promise<boolean>;
+  onProgress: (cb: (progress: ClipDownloadProgress) => void) => () => void;
+}
+
 export interface AnimecixAPI {
   // Window controls — invoke IPC calls to main process
   minimize: () => Promise<void>;
@@ -173,6 +194,9 @@ export interface AnimecixAPI {
   // Fires for every push. The OS notification is shown by the main process;
   // this is for updating the in-app bell without a refetch.
   onPushMessage: (cb: (payload: PushNotification) => void) => () => void;
+
+  // --- Clips (UX-ROADMAP step 14) ---
+  clips?: ClipsApi;
 }
 
 declare global {

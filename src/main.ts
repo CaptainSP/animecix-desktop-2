@@ -42,6 +42,7 @@ import { registerLibraryIpc } from './library/library.ipc';
 import { shouldOpenLibraryOnLoadFailure } from './library/offline-fallback';
 import { PowerService } from './power/PowerService';
 import { registerPowerIpc } from './power/power.ipc';
+import { registerClipsIpc } from './clips/clips.ipc';
 import { PushService } from './notifications/PushService';
 import { registerNotificationsIpc } from './notifications/notifications.ipc';
 
@@ -128,6 +129,13 @@ if (!gotLock) {
     // lock is released as soon as the player iframe scrolls out of view.
     power = new PowerService();
     registerPowerIpc(power, mainWindow);
+
+    // Clip downloads (UX-ROADMAP step 14): main-process download of
+    // /secure/clips/<id>/file into Downloads/AnimeciX Klipler/.
+    registerClipsIpc({
+      siteUrl: import.meta.env.VITE_SITE_URL,
+      downloadsDir: () => app.getPath('downloads'),
+    });
 
     // Phase 2: Register tau-player:// protocol handler (serves assets/player/)
     registerTauProtocol();

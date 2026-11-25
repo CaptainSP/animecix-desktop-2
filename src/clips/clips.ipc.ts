@@ -1,0 +1,132 @@
+import { createWriteStream, promises as fsp } from 'node:fs';
+import path from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
+import { ipcMain, Notification, shell, type WebContents } from 'electron';
+import {
+  CLIPS_FOLDER,
+  MAX_CLIP_BYTES,
+  buildClipFileUrl,
+  parseClipDownloadRequest,
+  uniqueClipPath,
+} from './clip-download';
+import type { ClipDownloadResult } from '../types/animecix-api';
+
+export const CLIP_CHANNELS = {
+  DOWNLOAD: 'clips:download',
+  SHOW_IN_FOLDER: 'clips:showInFolder',
+  PROGRESS: 'clips:progress',
+} as const;
+
+/** Progress events at most this often per download. */
+const PROGRESS_INTERVAL_MS = 250;
+
+
+export interface ClipsIpcDeps {
+  /** VITE_SITE_URL — the API lives on the site origin (`/secure/*`). */
+  siteUrl: string;
+  downloadsDir: () => string;
+}
+
+async function exists(candidate: string): Promise<boolean> {
+  try {
+    await fsp.access(candidate);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Clip downloads (UX-ROADMAP step 14). The site asks for a clip by id; the
+ * main process downloads `/secure/clips/<id>/file` with the window's own
+ * session (so the login cookie goes along) into
+ * Downloads/AnimeciX Klipler/. The renderer never supplies a URL or a path —
+ * the main window blocks off-site navigation and has no will-download
+ * handler, so this is the only way a clip reaches disk.
+ */
+export function registerClipsIpc(deps: ClipsIpcDeps): void {
+  /** Paths this process wrote; "Klasörde göster" only reveals these. */
+  const written = new Set<string>();
+
+  ipcMain.removeHandler(CLIP_CHANNELS.DOWNLOAD);
+  ipcMain.removeHandler(CLIP_CHANNELS.SHOW_IN_FOLDER);
+
+  ipcMain.handle(CLIP_CHANNELS.DOWNLOAD, async (event, input: unknown): Promise<ClipDownloadResult> => {
+    const request = parseClipDownloadRequest(input);
+    if (!request) return { ok: false, error: 'invalid' };
+    const url = buildClipFileUrl(deps.siteUrl, request.clipId);
+    if (!url) return { ok: false, error: 'invalid' };
+
+    const sender: WebContents = event.sender;
+    let response: Response;
+    try {
+      response = await sender.session.fetch(url, {
+        headers: { 'X-Animecix-Client': 'desktop' },
+      });
+    } catch {
+      return { ok: false, error: 'network' };
+    }
+    if (response.status === 404) return { ok: false, error: 'not_found' };
+    if (response.status === 401 || response.status === 403) return { ok: false, error: 'forbidden' };
+    if (!response.ok || !response.body) return { ok: false, error: 'http', status: response.status };
+
+    const total = Number(response.headers.get('content-length')) || 0;
+    if (total > MAX_CLIP_BYTES) return { ok: false, error: 'too_large' };
+
+    const dir = path.join(deps.downloadsDir(), CLIPS_FOLDER);
+    await fsp.mkdir(dir, { recursive: true });
+    const target = await uniqueClipPath(dir, request.fileName, exists);
+    const partial = target + '.part';
+
+    let received = 0;
+    let lastProgressAt = 0;
+    const progress = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        received += chunk.length;
+        if (received > MAX_CLIP_BYTES) {
+          callback(new Error('clip too large'));
+          return;
+        }
+        const now = Date.now();
+        if (now - lastProgressAt >= PROGRESS_INTERVAL_MS && !sender.isDestroyed()) {
+          lastProgressAt = now;
+          sender.send(CLIP_CHANNELS.PROGRESS, { clipId: request.clipId, received, total });
+        }
+        callback(null, chunk);
+      },
+    });
+
+    try {
+      await pipeline(
+        Readable.fromWeb(response.body as unknown as NodeWebReadableStream<Uint8Array>),
+        progress,
+        createWriteStream(partial)
+      );
+      await fsp.rename(partial, target);
+    } catch (err) {
+      await fsp.rm(partial, { force: true }).catch((): undefined => undefined); // non-fatal
+      const tooLarge = err instanceof Error && err.message === 'clip too large';
+      console.error('[clip] download failed:', tooLarge ? 'too large' : err);
+      return { ok: false, error: tooLarge ? 'too_large' : 'network' };
+    }
+
+    written.add(target);
+    if (!sender.isDestroyed()) {
+      sender.send(CLIP_CHANNELS.PROGRESS, { clipId: request.clipId, received, total: received, done: true });
+    }
+    if (Notification.isSupported()) {
+      const notification = new Notification({ title: 'Klip indirildi', body: path.basename(target) });
+      notification.on('click', () => shell.showItemInFolder(target));
+      notification.show();
+    }
+    return { ok: true, path: target, fileName: path.basename(target) };
+  });
+
+  ipcMain.handle(CLIP_CHANNELS.SHOW_IN_FOLDER, (_event, filePath: unknown) => {
+    if (typeof filePath !== 'string' || !written.has(filePath)) return false;
+    shell.showItemInFolder(filePath);
+    return true;
+  });
+}
