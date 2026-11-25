@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MediaPlayer,
   MediaProvider,
@@ -14,7 +14,6 @@ import {
 } from '@vidstack/react/player/layouts/default';
 
 import { turkishTranslations } from './translations';
-import { SkipButton } from './SkipButton';
 import { MusicInfo } from './MusicInfo';
 import { NavigationButtons } from './NavigationButtons';
 import { EnhancementPanel } from './EnhancementPanel';
@@ -37,7 +36,16 @@ import { readPreferredQualityHeight } from './preferredQuality';
 import { PlayerStorage } from './playerStorage';
 import type { Video, SkipMeta } from '../types';
 import { useColorExtraction } from '../hooks/useColorExtraction';
+import { SmartSkip } from '../features/SmartSkip';
+import { SceneCapture, SceneCaptureButton } from '../features/SceneCapture';
+import { MomentComments, MomentCommentsCheckbox } from '../features/MomentCommentsOverlay';
+import { buildChapterCues } from '../features/skipSegments';
+import { buildFeatures } from '../features/playerFeatures';
+import { markProgrammaticSeek } from '../features/seekCollector';
+import { readMomentPref, sanitizeMoments, writeMomentPref, type MomentComment } from '../features/momentComments';
+import { useBridgeMessages, useFeatureHandshake, useSeekReporting } from '../features/usePlayerBridge';
 import './EmbedPlayer.css';
+import '../features/features.css';
 
 const regionNamesInTurkish = new Intl.DisplayNames(['tr'], {
   type: 'language',
@@ -83,6 +91,32 @@ export function EmbedPlayer() {
   const { data, meta, loading, offlineNav, fetchVideo, setPrefetchedData } = useVideoData(id, vid);
   const { liveState, setLiveMode, liveSeek, updateViewerCount, endLiveMode } = useLiveMode(playerRef);
   const canvasRef = useColorExtraction();
+  const isLive = liveState.enabled;
+  // Offline: the canvas is tainted (no crossOrigin) and nothing should report.
+  const onlineExtras = !isOffline && !isLive;
+
+  // UX-ROADMAP steps 1, 4, 5, 16 — see src/player-page/features/.
+  useFeatureHandshake(buildFeatures({ offline: isOffline, live: isLive, clipSupported: false }));
+  useSeekReporting(playerRef, { enabled: onlineExtras, tauId: isOffline ? undefined : data?._id, vid });
+  const captureRef = useRef<(() => void) | null>(null);
+  const [momentItems, setMomentItems] = useState<MomentComment[]>([]);
+  const [momentsOn, setMomentsOn] = useState(readMomentPref);
+  useBridgeMessages(playerRef, {
+    onCaptureFrame: () => captureRef.current?.(),
+    onMomentComments: (items) => setMomentItems(sanitizeMoments(items)),
+  });
+  useEffect(() => {
+    setMomentItems([]);
+  }, [data?._id]);
+  const disableMoments = useCallback(() => {
+    writeMomentPref(false);
+    postToParent('momentCommentsToggle', { value: false });
+    setMomentsOn(false);
+  }, []);
+  const chapterCues = useMemo(
+    () => buildChapterCues(meta as Record<string, unknown> | null, data?.duration ?? 0),
+    [meta, data?.duration]
+  );
   const enhancementContainerRef = useRef<HTMLDivElement>(null);
 
   // Re-applies the manual quality preference after every episode switch
@@ -121,6 +155,7 @@ export function EmbedPlayer() {
     (videoId: string, videoVid?: string) => {
       const player = playerRef.current;
       if (player) {
+        markProgrammaticSeek();
         player.currentTime = 0;
       }
       readyFiredRef.current = false;
@@ -202,6 +237,7 @@ export function EmbedPlayer() {
         const tryRestore = () => {
           const p = playerRef.current;
           if (p && p.currentTime < 1 && t > 1) {
+            markProgrammaticSeek();
             p.currentTime = t;
           }
         };
@@ -504,6 +540,19 @@ export function EmbedPlayer() {
               type={track.type}
             />
           ))}
+          {chapterCues.length > 0 && (
+            <Track
+              key={'chapters-' + chapterCues.map((cue) => cue.startTime + '-' + cue.endTime).join(',')}
+              kind="chapters"
+              type="json"
+              content={{ cues: chapterCues }}
+              language="tr"
+              label="Bölümler"
+              // Safari 27 holds autoplay until default text tracks load, so the
+              // chapters track is never default on iOS (no seek-bar chapters there).
+              default={!isIOS}
+            />
+          )}
         </MediaProvider>
 
         <div
@@ -524,7 +573,19 @@ export function EmbedPlayer() {
           thumbnails={isOffline ? undefined : import.meta.env.VITE_API_BASE_URL + '/preview/' + id}
           playbackRates={PLAYBACK_RATES}
           slots={{
-            settingsMenuItemsStart: <FlatSettingsMenu />,
+            settingsMenuItemsStart: (
+              <>
+                <FlatSettingsMenu />
+                {!isOffline && (
+                  <MomentCommentsCheckbox
+                    key={String(momentsOn)}
+                    defaultChecked={momentsOn}
+                    onChange={setMomentsOn}
+                  />
+                )}
+              </>
+            ),
+            beforeFullscreenButton: onlineExtras ? <SceneCaptureButton captureRef={captureRef} /> : null,
             settingsMenuItemsEnd: (
               <>
                 <CaptionStylesMenu />
@@ -547,7 +608,26 @@ export function EmbedPlayer() {
             ),
           }}
         />
-        <SkipButton meta={meta} />
+        <SmartSkip
+          meta={meta as Record<string, unknown> | null}
+          seriesKey={data.title_id ? String(data.title_id) : undefined}
+          episodeNumber={data.episode_number}
+          // Markers are only real when signed (player.ipc.ts signs with the same secret).
+          trusted={!!import.meta.env.VITE_PLAYER_SECRET}
+          autoSkipAllowed={!isLive}
+        />
+        <SceneCapture
+          captureRef={captureRef}
+          enabled={onlineExtras}
+          episode={{ tauId: data._id, videoId: vid }}
+          thumbnailsSrc={isOffline ? undefined : import.meta.env.VITE_API_BASE_URL + '/preview/' + id}
+        />
+        <MomentComments
+          items={momentItems}
+          active={momentsOn && onlineExtras}
+          meta={meta as Record<string, unknown> | null}
+          onDisable={disableMoments}
+        />
         <MusicInfo meta={meta} />
         {navInfo && (
           <NavigationButtons
