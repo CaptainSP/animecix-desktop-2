@@ -13,6 +13,8 @@ import { parseEpisodeId } from '../autodownload/episode-link';
 import type { PostResult } from '../autodownload/site-api';
 import type { OfflineSyncStore, SyncAccount, SyncItem } from './offline-sync.types';
 
+const MS_PER_SECOND = 1000;
+
 /** Watched = ≥ 90 % played or within the last 90 s (credits). */
 const WATCHED_RATIO = 0.9;
 const WATCHED_TAIL_SEC = 90;
@@ -98,7 +100,9 @@ export class OfflineSyncService {
         titleId: Number(ref.titleId),
         seasonNumber: ref.season,
         episodeNumber: ref.episode,
-        time,
+        // history keeps current_time in MILLISECONDS (the site posts timeWatched * 1000
+        // and divides on resume); duration stays in seconds.
+        time: Math.round(time * MS_PER_SECOND),
         ...(duration > 0 ? { duration } : {}),
       }), now);
       if (watched && !previous?.watched) {

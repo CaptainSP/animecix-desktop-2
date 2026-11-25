@@ -40,7 +40,7 @@ describe('OfflineSyncService', () => {
     svc.report({ episodeId: '42_1_3', time: 200, duration: 1440 });
     const progress = store.queue.filter((q) => q.kind === 'progress');
     expect(progress).toHaveLength(1);
-    expect(JSON.parse(progress[0].payload)).toEqual({ titleId: 42, seasonNumber: 1, episodeNumber: 3, time: 200, duration: 1440 });
+    expect(JSON.parse(progress[0].payload)).toEqual({ titleId: 42, seasonNumber: 1, episodeNumber: 3, time: 200000, duration: 1440 });
     expect(store.progress.get('42_1_3')?.watched).toBe(false);
   });
 
