@@ -42,6 +42,10 @@ import { SceneCapture, SceneCaptureButton } from '../features/SceneCapture';
 import { MomentComments, MomentCommentsCheckbox } from '../features/MomentCommentsOverlay';
 import { RewatchMapOverlay } from '../features/RewatchMapOverlay';
 import { sanitizeRewatchMap, type RewatchMap } from '../features/rewatchMap';
+import { SceneMarkersOverlay } from '../features/SceneMarkersOverlay';
+import { sanitizeSceneMarkers, type SceneMarker } from '../features/sceneMarkers';
+import { OutroCardOverlay } from '../features/OutroCardOverlay';
+import { sanitizeOutroCard, type OutroCard } from '../features/outroCard';
 import { buildChapterCues } from '../features/skipSegments';
 import { buildFeatures } from '../features/playerFeatures';
 import { markProgrammaticSeek } from '../features/seekCollector';
@@ -112,6 +116,8 @@ export function EmbedPlayer() {
   const [momentItems, setMomentItems] = useState<MomentComment[]>([]);
   const [momentsOn, setMomentsOn] = useState(readMomentPref);
   const [rewatchMap, setRewatchMap] = useState<RewatchMap | null>(null);
+  const [sceneMarkers, setSceneMarkers] = useState<SceneMarker[]>([]);
+  const [outroCard, setOutroCard] = useState<OutroCard | null>(null);
   // Clip mode (step 14): only for signed-in active members, as told by the site.
   const [clipAllowed, setClipAllowed] = useState(false);
   const [clipRange, setClipRange] = useState<ClipRange | null>(null);
@@ -120,6 +126,8 @@ export function EmbedPlayer() {
     onMomentComments: (items) => setMomentItems(sanitizeMoments(items)),
     onClipAllowed: setClipAllowed,
     onRewatchMap: (message) => setRewatchMap(sanitizeRewatchMap(message)),
+    onSceneMarkers: (markers) => setSceneMarkers(sanitizeSceneMarkers(markers)),
+    onOutroCard: (message) => setOutroCard(sanitizeOutroCard(message)),
     onOpenClip: (start, end) => {
       const range = rangeFromParent(start, end, playerRef.current?.duration);
       if (range) setClipRange(range);
@@ -187,6 +195,8 @@ export function EmbedPlayer() {
       // episode's map and moment comments before its fetch lands, and those
       // must survive.
       setRewatchMap(null);
+      setSceneMarkers([]);
+      setOutroCard(null);
       setMomentItems([]);
       switchedVidsRef.current.set(videoId, videoVid);
       fetchVideo(videoId, videoVid).then((result) => {
@@ -693,6 +703,8 @@ export function EmbedPlayer() {
           onDisable={disableMoments}
         />
         <RewatchMapOverlay map={rewatchMap} active={onlineExtras} />
+        <SceneMarkersOverlay markers={sceneMarkers} active={onlineExtras} />
+        <OutroCardOverlay card={outroCard} active={onlineExtras} />
         <MusicInfo meta={meta} />
         {navInfo && (
           <NavigationButtons

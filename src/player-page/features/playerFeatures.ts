@@ -27,6 +27,10 @@ export interface PlayerFeatures {
   clip: boolean;
   /** Accepts `{action:'rewatchMap'}`, draws the rewatch wave above the seek bar (step 13). */
   rewatchMap: boolean;
+  /** Accepts `{action:'sceneMarkers'}`, draws comment markers inside the seek bar (step 12 phase 2). */
+  sceneMarkers: boolean;
+  /** Accepts `{action:'outroCard'}`, shows it in fullscreen, posts `outroChoice` (step 8 phase 2). */
+  outroCard: boolean;
 }
 
 export interface FeatureContext {
@@ -49,5 +53,7 @@ export function buildFeatures(context: FeatureContext): PlayerFeatures {
     momentComments: online && !context.live,
     clip: context.clipSupported && online && !context.live,
     rewatchMap: online && !context.live,
+    sceneMarkers: online && !context.live,
+    outroCard: online && !context.live,
   };
 }
