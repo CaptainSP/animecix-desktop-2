@@ -111,6 +111,9 @@ export function matchesHeaderRule(
   url: string,
   rules: HeaderRule[]
 ): HeaderRule | null {
+  // Electron's filter patterns ignore the port, so "*://localhost/..." also
+  // catches http://localhost:4200/... (dev site); match the same way here.
+  const urlWithoutPort = url.replace(/^([a-z]+:\/\/[^/:?#]+):\d+/i, '$1');
   for (const rule of rules) {
     for (const pattern of rule.urlPatterns) {
       // Convert Electron URL pattern to regex.
@@ -130,7 +133,7 @@ export function matchesHeaderRule(
           .replace(/:\/\/\.\*\\\./g, '://(.*\\.)?') +
         '$';
       const regex = new RegExp(regexStr);
-      if (regex.test(url)) return rule;
+      if (regex.test(url) || regex.test(urlWithoutPort)) return rule;
     }
   }
   return null;

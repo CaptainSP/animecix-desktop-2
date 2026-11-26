@@ -125,3 +125,14 @@ describe('clip API desktop header (UX step 14)', () => {
   });
 });
 
+
+describe('matchesHeaderRule with ports', () => {
+  const rules = [{ urlPatterns: ['*://localhost/secure/clips*'], headers: { client: 'desktop' }, purpose: 'test' }];
+  it('matches a dev-server URL that carries a port', () => {
+    expect(matchesHeaderRule('http://localhost:4200/secure/clips', rules)?.headers.client).toBe('desktop');
+    expect(matchesHeaderRule('http://localhost:4200/secure/clips/abc', rules)).not.toBeNull();
+  });
+  it('still rejects other paths', () => {
+    expect(matchesHeaderRule('http://localhost:4200/secure/comments', rules)).toBeNull();
+  });
+});
