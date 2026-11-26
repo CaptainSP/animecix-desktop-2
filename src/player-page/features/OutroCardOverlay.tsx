@@ -21,6 +21,9 @@ function choose(choice: OutroChoice) {
 export function OutroCardOverlay({ card, active }: OutroCardOverlayProps) {
   const fullscreen = useMediaState('fullscreen');
   const [left, setLeft] = useState(0);
+  const [imageStep, setImageStep] = useState(0);
+
+  useEffect(() => setImageStep(0), [card?.image, card?.fallbackImage]);
 
   useEffect(() => {
     if (!card || card.seconds <= 0) {
@@ -34,7 +37,9 @@ export function OutroCardOverlay({ card, active }: OutroCardOverlayProps) {
 
   if (!active || !card || !fullscreen) return null;
 
-  const progress = card.seconds > 0 ? left / card.seconds : 0;
+  // Elapsed share of the countdown; the 1 s transition makes the fill smooth.
+  const elapsed = card.seconds > 0 ? (card.seconds - left) / card.seconds : 0;
+  const image = imageStep === 0 ? card.image || card.fallbackImage : imageStep === 1 && card.image ? card.fallbackImage : null;
 
   return (
     <div className="outro-card" role="dialog" aria-label="Sonraki bölüm">
@@ -45,6 +50,16 @@ export function OutroCardOverlay({ card, active }: OutroCardOverlayProps) {
       </button>
       {card.nextLabel ? (
         <>
+          {image && (
+            <img
+              key={image}
+              className="outro-card-image"
+              src={image}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => setImageStep((n) => n + 1)}
+            />
+          )}
           <span className="outro-card-eyebrow">Sonraki bölüm</span>
           <span className="outro-card-title">{card.nextLabel}</span>
           {card.nextName && <span className="outro-card-name">{card.nextName}</span>}
@@ -55,14 +70,16 @@ export function OutroCardOverlay({ card, active }: OutroCardOverlayProps) {
               </svg>
               <span>Oynat</span>
               {left > 0 && <span className="outro-card-count">{left}</span>}
-              {card.seconds > 0 && (
-                <span className="outro-card-bar" style={{ transform: `scaleX(${1 - progress})` }} aria-hidden="true" />
-              )}
             </button>
             <button type="button" className="outro-card-stay" onClick={() => choose('stay')}>
               Jeneriği izle
             </button>
           </div>
+          {card.seconds > 0 && (
+            <span className="outro-card-progress" aria-hidden="true">
+              <span style={{ transform: `scaleX(${elapsed})` }} />
+            </span>
+          )}
         </>
       ) : (
         <>

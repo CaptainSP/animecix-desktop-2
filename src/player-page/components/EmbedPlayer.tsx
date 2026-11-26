@@ -50,7 +50,15 @@ import { buildChapterCues } from '../features/skipSegments';
 import { buildFeatures } from '../features/playerFeatures';
 import { markProgrammaticSeek } from '../features/seekCollector';
 import { readMomentPref, sanitizeMoments, writeMomentPref, type MomentComment } from '../features/momentComments';
-import { useBridgeMessages, useFeatureHandshake, useSeekReporting, vidForEpisode } from '../features/usePlayerBridge';
+import {
+  useBridgeMessages,
+  useFeatureHandshake,
+  useOutroStartReport,
+  useSeekReporting,
+  vidForEpisode,
+} from '../features/usePlayerBridge';
+import { TimelineReactionsBar } from '../features/TimelineReactionsBar';
+import { sanitizeReactionsState, type ReactionsState } from '../features/timelineReactions';
 import './EmbedPlayer.css';
 import '../features/features.css';
 import { ClipButton, ClipMode, type ActiveCaption } from '../clip/ClipMode';
@@ -118,6 +126,8 @@ export function EmbedPlayer() {
   const [rewatchMap, setRewatchMap] = useState<RewatchMap | null>(null);
   const [sceneMarkers, setSceneMarkers] = useState<SceneMarker[]>([]);
   const [outroCard, setOutroCard] = useState<OutroCard | null>(null);
+  const [reactions, setReactions] = useState<ReactionsState | null>(null);
+  useOutroStartReport(onlineExtras, data?._id, meta as Record<string, unknown> | null, data?.duration);
   // Clip mode (step 14): only for signed-in active members, as told by the site.
   const [clipAllowed, setClipAllowed] = useState(false);
   const [clipRange, setClipRange] = useState<ClipRange | null>(null);
@@ -128,6 +138,7 @@ export function EmbedPlayer() {
     onRewatchMap: (message) => setRewatchMap(sanitizeRewatchMap(message)),
     onSceneMarkers: (markers) => setSceneMarkers(sanitizeSceneMarkers(markers)),
     onOutroCard: (message) => setOutroCard(sanitizeOutroCard(message)),
+    onReactionsHere: (message) => setReactions(sanitizeReactionsState(message)),
     onOpenClip: (start, end) => {
       const range = rangeFromParent(start, end, playerRef.current?.duration);
       if (range) setClipRange(range);
@@ -197,6 +208,7 @@ export function EmbedPlayer() {
       setRewatchMap(null);
       setSceneMarkers([]);
       setOutroCard(null);
+      setReactions(null);
       setMomentItems([]);
       switchedVidsRef.current.set(videoId, videoVid);
       fetchVideo(videoId, videoVid).then((result) => {
@@ -638,6 +650,7 @@ export function EmbedPlayer() {
                 )}
               </>
             ),
+            afterChapterTitle: <TimelineReactionsBar state={reactions} active={onlineExtras} />,
             beforeFullscreenButton: onlineExtras ? (
               <>
                 {clipEnabled && (

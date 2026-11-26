@@ -142,6 +142,26 @@ export function findActiveSegment(
   return null;
 }
 
+/**
+ * Where the ending starts, from the skip markers: the earliest plausible
+ * segment whose position-corrected kind is `ending` (so a late `intro` counts).
+ * Null when the markers have none or the duration is unknown. The site opens
+ * its outro card here when the song data has no ED `at`.
+ */
+export function endingStart(
+  meta: Record<string, unknown> | null | undefined,
+  duration?: number
+): number | null {
+  if (!duration || !Number.isFinite(duration) || duration <= 0) return null;
+  let best: number | null = null;
+  for (const { key, segment } of listSegments(meta)) {
+    if (segmentKindAt(key, segment, duration) !== 'ending') continue;
+    if (!isPlausibleSegment(segment, duration)) continue;
+    if (best === null || segment.from < best) best = segment.from;
+  }
+  return best === null ? null : Math.max(0, Math.floor(best));
+}
+
 /** Opening/ending/recap ranges — where moment comments must stay out of the way. */
 export function blockedRanges(
   meta: Record<string, unknown> | null | undefined

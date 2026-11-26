@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { MediaPlayerInstance } from '@vidstack/react';
 import { postToParent } from '../hooks/useParentMessages';
 import type { PlayerFeatures } from './playerFeatures';
+import { endingStart } from './skipSegments';
 import { SEEK_FLUSH_INTERVAL_MS, seekCollector } from './seekCollector';
 
 /**
@@ -28,6 +29,8 @@ export interface BridgeHandlers {
   onSceneMarkers?: (markers: unknown) => void;
   /** `{action:'outroCard', ...}` — the whole raw message, validated by the receiver. */
   onOutroCard?: (message: unknown) => void;
+  /** `{action:'reactionsHere', ...}` — the whole raw message, validated by the receiver. */
+  onReactionsHere?: (message: unknown) => void;
 }
 
 /** Sends `{action:'features', ...}` once per load and again when it changes. */
@@ -85,6 +88,9 @@ export function useBridgeMessages(
         case 'outroCard':
           current.onOutroCard?.(data);
           break;
+        case 'reactionsHere':
+          current.onReactionsHere?.(data);
+          break;
         case 'clipAllowed':
           current.onClipAllowed?.(data.value === true);
           break;
@@ -93,6 +99,25 @@ export function useBridgeMessages(
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [playerRef]);
+}
+
+/**
+ * Tells the site where the ending starts according to the skip markers
+ * (`{action:'outroStart', tauId, time}`; time null = no ending marker), once
+ * per episode and again when the markers or the duration arrive. The site
+ * prefers the song data's ED `at` and falls back to `ended`.
+ */
+export function useOutroStartReport(
+  enabled: boolean,
+  tauId: string | undefined,
+  meta: Record<string, unknown> | null | undefined,
+  duration: number | undefined
+): void {
+  const time = endingStart(meta, duration);
+  useEffect(() => {
+    if (!enabled || !tauId) return;
+    postToParent('outroStart', { tauId, time });
+  }, [enabled, tauId, time]);
 }
 
 /**

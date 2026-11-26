@@ -31,6 +31,10 @@ export interface PlayerFeatures {
   sceneMarkers: boolean;
   /** Accepts `{action:'outroCard'}`, shows it in fullscreen, posts `outroChoice` (step 8 phase 2). */
   outroCard: boolean;
+  /** Posts `{action:'outroStart'}` (ending start from the skip markers) for the site's outro card. */
+  outroStart: boolean;
+  /** Accepts `{action:'reactionsHere'}`, draws the reaction bar in fullscreen, posts `reactionTap`. */
+  timelineReactions: boolean;
 }
 
 export interface FeatureContext {
@@ -55,5 +59,7 @@ export function buildFeatures(context: FeatureContext): PlayerFeatures {
     rewatchMap: online && !context.live,
     sceneMarkers: online && !context.live,
     outroCard: online && !context.live,
+    outroStart: online && !context.live,
+    timelineReactions: online && !context.live,
   };
 }

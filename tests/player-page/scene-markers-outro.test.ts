@@ -84,7 +84,7 @@ describe('sanitizeOutroCard', () => {
   it('accepts the next-episode variant and clamps the countdown', () => {
     expect(
       sanitizeOutroCard({ visible: true, nextLabel: ' 5. Bölüm ', nextName: 'Yolculuk', slotLabel: 'x', seconds: 99 })
-    ).toEqual({ nextLabel: '5. Bölüm', nextName: 'Yolculuk', slotLabel: null, seconds: 30 });
+    ).toEqual({ nextLabel: '5. Bölüm', nextName: 'Yolculuk', slotLabel: null, seconds: 30, image: null, fallbackImage: null });
   });
 
   it('accepts the caught-up variant without a countdown', () => {
@@ -93,6 +93,8 @@ describe('sanitizeOutroCard', () => {
       nextName: null,
       slotLabel: 'Perşembe ~21:30',
       seconds: 0,
+      image: null,
+      fallbackImage: null,
     });
   });
 

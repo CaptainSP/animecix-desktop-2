@@ -524,10 +524,6 @@
   color: #0a0a0a;
 }
 
-.outro-card-next > :not(.outro-card-bar) {
-  position: relative;
-  z-index: 1;
-}
 
 .outro-card-count {
   min-width: 18px;
@@ -535,10 +531,32 @@
   opacity: 0.6;
 }
 
-.outro-card-bar {
+/* Next episode still, 16:9 on top of the card. */
+.outro-card-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* 10 s countdown, fills left to right (site's countdown drives `left`). */
+.outro-card-progress {
+  position: relative;
+  display: block;
+  height: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.outro-card-progress > span {
   position: absolute;
   inset: 0;
-  background: rgba(10, 10, 10, 0.12);
+  background: #fff;
   transform-origin: left center;
   transition: transform 1s linear;
 }
@@ -552,13 +570,33 @@
   background: rgba(255, 255, 255, 0.24);
 }
 
-/* Phones: compact, still top right (the small layout's top bar is thin). */
-@media (max-width: 600px) {
+/* Phones: compact, still top right (the small layout's top bar is thin).
+   A landscape phone is short too, so the still shrinks to a side thumbnail
+   and the card stays clear of "Endingi Atla" (bottom right). */
+@media (max-width: 600px), (max-height: 500px) {
   .outro-card {
     top: 52px;
     right: 12px;
-    width: min(240px, calc(100vw - 24px));
+    width: min(300px, calc(100vw - 24px));
     padding: 10px 12px 12px;
+  }
+  .outro-card:has(.outro-card-image) {
+    padding-left: 100px;
+    min-height: 70px;
+  }
+  .outro-card-image {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    width: 78px;
+    margin: 0;
+    border-radius: 6px;
+  }
+  .outro-card-eyebrow {
+    display: none;
+  }
+  .outro-card-progress {
+    margin-top: 8px;
   }
   .outro-card-name {
     display: none;
@@ -574,7 +612,141 @@
   }
 }
 
+/* ---- Timeline reactions in fullscreen (step 13) ------------------------- */
+/* In the bottom control bar (layout slot after the chapter title), so it
+   hides with the controls. Same drawings as the site's reaction icons. */
+.tr-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 8px 0 auto;
+  padding: 2px 4px 2px 12px;
+  min-height: 40px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: 500 13px/1 Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  pointer-events: auto;
+  flex: 0 0 auto;
+}
+
+.tr-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.tr-here .tr-icon {
+  animation: tr-here-in 320ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.tr-here-text strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.tr-muted {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.tr-opt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+}
+
+.tr-opt:hover,
+.tr-opt:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.tr-opt:hover > .tr-icon,
+.tr-opt:focus-visible > .tr-icon {
+  animation: tr-wiggle 420ms ease-in-out;
+}
+
+.tr-opt:active {
+  transform: scale(0.92);
+}
+
+.tr-opt .tr-icon {
+  overflow: visible;
+}
+
+.tr-pop {
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  display: inline-flex;
+  pointer-events: none;
+  animation: tr-pop-up 700ms ease-out forwards;
+}
+
+@keyframes tr-here-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes tr-wiggle {
+  30% {
+    transform: rotate(-10deg) scale(1.12);
+  }
+  65% {
+    transform: rotate(8deg) scale(1.12);
+  }
+}
+
+@keyframes tr-pop-up {
+  from {
+    transform: translate(-50%, 0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translate(-50%, -36px) scale(1.4);
+    opacity: 0;
+  }
+}
+
+/* Narrow fullscreen (portrait phone): icons only. */
+@media (max-width: 640px) {
+  .tr-bar {
+    padding-left: 4px;
+    margin-right: 4px;
+  }
+  .tr-here {
+    display: none;
+  }
+  .tr-opt {
+    width: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-here .tr-icon,
+  .tr-opt:hover > .tr-icon,
+  .tr-pop {
+    animation: none;
+  }
+  .tr-pop {
+    display: none;
+  }
+}
+
 /* Never in live mode (the class sits on the player root). */
+.live-mode .tr-bar,
 .live-mode .moment-card,
 .live-mode .rewatch-map,
 .live-mode .scene-markers,
