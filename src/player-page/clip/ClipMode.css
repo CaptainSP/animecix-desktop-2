@@ -65,6 +65,35 @@
   background: #f0f0f0;
 }
 
+.clip-panel .clip-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.75);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.clip-panel .clip-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+.clip-panel button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 2px;
+}
+
+.clip-panel .clip-close svg {
+  width: 14px;
+  height: 14px;
+}
+
 .clip-meta {
   justify-content: space-between;
   gap: 14px;
