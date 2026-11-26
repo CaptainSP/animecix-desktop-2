@@ -52,7 +52,7 @@ export function SmartSkip({ meta, seriesKey, episodeNumber, trusted, autoSkipAll
     return () => clearTimeout(timer);
   }, [undo]);
 
-  const active = findActiveSegment(meta, currentTime);
+  const active = findActiveSegment(meta, currentTime, duration);
 
   // Automatic opening skip.
   useEffect(() => {

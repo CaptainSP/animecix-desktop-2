@@ -67,6 +67,26 @@ export function skipLabel(key: string): string {
   return kind ? SKIP_LABELS[kind] : GENERIC_SKIP_LABEL;
 }
 
+/**
+ * Past this share of the episode an "opening" is really the ending (and before
+ * it an "ending" is the opening). Crowd-sourced markers often store the only
+ * skippable stretch under `intro` even when the series has an ED but no OP.
+ */
+const ENDING_POSITION_RATIO = 0.5;
+
+/** segmentKind, corrected by where the segment sits in the episode. */
+export function segmentKindAt(key: string, segment: Segment, duration?: number): SegmentKind | null {
+  const kind = segmentKind(key);
+  if (!kind || kind === 'recap' || !duration || !Number.isFinite(duration) || duration <= 0) {
+    return kind;
+  }
+  const middle = (segment.from + segment.to) / 2;
+  const late = middle > duration * ENDING_POSITION_RATIO;
+  if (kind === 'opening' && late) return 'ending';
+  if (kind === 'ending' && !late) return 'opening';
+  return kind;
+}
+
 export function isSegment(value: unknown): value is Segment {
   if (!value || typeof value !== 'object') return false;
   const { from, to } = value as Record<string, unknown>;
@@ -110,11 +130,13 @@ export function listSegments(
 
 export function findActiveSegment(
   meta: Record<string, unknown> | null | undefined,
-  time: number
+  time: number,
+  duration?: number
 ): ActiveSegment | null {
   for (const { key, segment } of listSegments(meta)) {
     if (time > segment.from && time < segment.to) {
-      return { key, kind: segmentKind(key), segment, label: skipLabel(key) };
+      const kind = segmentKindAt(key, segment, duration);
+      return { key, kind, segment, label: kind ? SKIP_LABELS[kind] : GENERIC_SKIP_LABEL };
     }
   }
   return null;
@@ -147,7 +169,7 @@ export function buildChapterCues(
   if (!duration || !Number.isFinite(duration) || duration <= 0) return [];
 
   const marked = listSegments(meta)
-    .map(({ key, segment }) => ({ kind: segmentKind(key), segment }))
+    .map(({ key, segment }) => ({ kind: segmentKindAt(key, segment, duration), segment }))
     .filter(
       (entry): entry is { kind: SegmentKind; segment: Segment } =>
         entry.kind !== null && isPlausibleSegment(entry.segment, duration)

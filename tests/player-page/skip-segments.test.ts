@@ -153,3 +153,20 @@ describe('in-episode songs', () => {
     expect(findActiveSegment(meta, 620)).toBeNull();
   });
 });
+
+describe('segment kind by position', () => {
+  it('treats a late "intro" as the ending', () => {
+    const active = findActiveSegment({ intro: { from: 1300, to: 1390 } }, 1350, 1440);
+    expect(active?.kind).toBe('ending');
+    expect(active?.label).toBe('Endingi Atla');
+  });
+
+  it('keeps an early intro as opening and fixes an early outro', () => {
+    expect(findActiveSegment({ intro: { from: 60, to: 150 } }, 100, 1440)?.kind).toBe('opening');
+    expect(findActiveSegment({ outro: { from: 60, to: 150 } }, 100, 1440)?.kind).toBe('opening');
+  });
+
+  it('falls back to the key when the duration is unknown', () => {
+    expect(findActiveSegment({ intro: { from: 1300, to: 1390 } }, 1350)?.kind).toBe('opening');
+  });
+});
