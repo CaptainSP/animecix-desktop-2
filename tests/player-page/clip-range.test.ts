@@ -31,7 +31,15 @@ describe('clip range', () => {
   });
 
   it('builds the clipRequest message with integer seconds', () => {
-    expect(clipRequestMessage({ start: 751, end: 778 }, 42)).toEqual({ start: 751, end: 778, captionId: 42 });
+    expect(clipRequestMessage({ start: 751, end: 778 }, 42)).toEqual({ start: 751, end: 778, captionId: 42, sources: [] });
+    const sources = [
+      { label: '720p', url: 'https://cdn.example.com/file/tau-video/a/720.mp4', size: 1 },
+      { label: 'offline', url: 'animecix-offline://x/1.mp4' },
+      { label: '1080p', url: 'http://cdn.example.com/file/tau-video/a/1080.mp4' },
+    ];
+    expect(clipRequestMessage({ start: 1, end: 5 }, null, sources).sources).toEqual([
+      { label: '720p', url: 'https://cdn.example.com/file/tau-video/a/720.mp4' },
+    ]);
     expect(clipRequestMessage({ start: 751, end: 778 }, null).captionId).toBeNull();
   });
 

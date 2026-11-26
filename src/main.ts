@@ -43,6 +43,8 @@ import { shouldOpenLibraryOnLoadFailure } from './library/offline-fallback';
 import { PowerService } from './power/PowerService';
 import { registerPowerIpc } from './power/power.ipc';
 import { registerClipsIpc } from './clips/clips.ipc';
+import { FIREFOX_UA } from './network/header-rules';
+import { ffmpegPath as clipFfmpegPath, watermarkPath as clipWatermarkPath } from './clips/clip-render';
 import { PushService } from './notifications/PushService';
 import { setupAutoDownload, type AutoDownloadRuntime } from './autodownload/setup';
 import { registerNotificationsIpc } from './notifications/notifications.ipc';
@@ -139,6 +141,24 @@ if (!gotLock) {
       // the login cookies); packaged builds talk to the real site.
       siteUrl: app.isPackaged ? import.meta.env.VITE_SITE_URL : LOCAL_DEV_SITE_URL,
       downloadsDir: () => app.getPath('downloads'),
+      // Desktop clip render: bundled ffmpeg (outside app.asar), tau CDN headers.
+      render: {
+        ffmpegPath: clipFfmpegPath({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+          platform: process.platform,
+        }),
+        watermarkPath: clipWatermarkPath({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
+        tempDir: () => app.getPath('temp'),
+        cdnDomain: import.meta.env.VITE_CDN_DOMAIN,
+        userAgent: FIREFOX_UA,
+        platform: process.platform,
+      },
     });
 
     // Phase 2: Register tau-player:// protocol handler (serves assets/player/)

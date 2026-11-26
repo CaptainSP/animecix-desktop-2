@@ -12,6 +12,7 @@ import {
   formatClock,
   isValidClip,
   type ClipRange,
+  type ClipSourceEntry,
 } from './clipRange';
 import './ClipMode.css';
 
@@ -25,6 +26,8 @@ interface ClipModeProps {
   onRangeChange: (range: ClipRange | null) => void;
   /** The caption showing right now, mapped to data.subs[i] (animecix-js Caption.id). */
   getActiveCaption: () => ActiveCaption | null;
+  /** MP4 quality list of the current episode (empty for HLS/offline). */
+  sources?: ClipSourceEntry[];
 }
 
 /**
@@ -34,7 +37,7 @@ interface ClipModeProps {
  * deliberately NOT used — they shift currentTime/duration for everything
  * else (currentTime reports, resume, the parent's seek).
  */
-export function ClipMode({ range, onRangeChange, getActiveCaption }: ClipModeProps) {
+export function ClipMode({ range, onRangeChange, getActiveCaption, sources = [] }: ClipModeProps) {
   const player = useMediaPlayer();
   const currentTime = useMediaState('currentTime');
   const duration = useMediaState('duration');
@@ -132,7 +135,7 @@ export function ClipMode({ range, onRangeChange, getActiveCaption }: ClipModePro
           onClick={() => {
             postToParent(
               'clipRequest',
-              clipRequestMessage(range, withCaptions && caption ? caption.id : null)
+              clipRequestMessage(range, withCaptions && caption ? caption.id : null, sources)
             );
             setSent(true);
           }}

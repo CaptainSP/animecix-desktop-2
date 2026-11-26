@@ -35,3 +35,6 @@ scripts/menu-harness/dist/
 # Database files
 *.db
 *.sqlite
+
+# Bundled ffmpeg for other arches (forge afterCopyExtraResources)
+.ffmpeg-cache/

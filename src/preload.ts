@@ -4,7 +4,14 @@
 // See: animecix-v2/src/types/animecix-api.d.ts
 
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AnimecixAPI, ClipDownloadProgress, DownloadProgress, PushNotification } from './types/animecix-api';
+import type {
+  AnimecixAPI,
+  ClipDownloadProgress,
+  ClipRenderProgress,
+  ClipRenderRequest,
+  DownloadProgress,
+  PushNotification,
+} from './types/animecix-api';
 import { PUSH_CHANNELS } from './notifications/push.types';
 import { UPDATER_CHANNELS } from './types/updater.js';
 import { usesNativeFrame } from './window/window-frame';
@@ -184,6 +191,13 @@ const api: AnimecixAPI = {
       const handler = (_event: Electron.IpcRendererEvent, progress: ClipDownloadProgress) => cb(progress);
       ipcRenderer.on('clips:progress', handler);
       return () => ipcRenderer.removeListener('clips:progress', handler);
+    },
+    render: (request: ClipRenderRequest) => ipcRenderer.invoke('clips:render', request),
+    cancelRender: (clipId: string) => ipcRenderer.invoke('clips:cancelRender', clipId),
+    onRenderProgress: (cb: (progress: ClipRenderProgress) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, progress: ClipRenderProgress) => cb(progress);
+      ipcRenderer.on('clips:renderProgress', handler);
+      return () => ipcRenderer.removeListener('clips:renderProgress', handler);
     },
   },
 

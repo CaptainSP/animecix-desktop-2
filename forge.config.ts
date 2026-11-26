@@ -12,6 +12,7 @@ import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-nati
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as zlib from 'node:zlib';
 
 // External-to-Vite native deps that must remain in the packaged app's
 // node_modules/ so require() resolves them at runtime. plugin-vite's
@@ -19,6 +20,47 @@ import * as path from 'node:path';
 // so node_modules never makes it into the build directory. We physically
 // copy these modules (and their transitive runtime deps) in afterCopy.
 const EXTERNAL_NATIVE_DEPS = ['better-sqlite3', 'bufferutil', 'utf-8-validate'];
+
+// Desktop clip render (UX-ROADMAP step 14): a static ffmpeg per platform/arch,
+// placed at <resources>/ffmpeg/ — outside app.asar, because a binary inside
+// the archive cannot be spawned. ffmpeg-static (devDependency) only downloads
+// the HOST binary, so other arches (the x64 slice of the universal mac build)
+// are fetched from the same release it pins and cached in .ffmpeg-cache/.
+// Each mac slice gets its own arch binary and @electron/universal lipo's the
+// two into one fat file (identical files in both slices would be rejected).
+const FFMPEG_TARGETS: Record<string, string[]> = { darwin: ['x64', 'arm64'], win32: ['x64'], linux: ['x64', 'arm64'] };
+
+async function ensureFfmpegBinary(platform: string, arch: string): Promise<string> {
+  const exe = platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const pkgDir = path.resolve(__dirname, 'node_modules', 'ffmpeg-static');
+  const hostBinary = path.join(pkgDir, exe);
+  if (platform === process.platform && arch === process.arch && fs.existsSync(hostBinary)) return hostBinary;
+
+  const cached = path.resolve(__dirname, '.ffmpeg-cache', `${platform}-${arch}`, exe);
+  if (fs.existsSync(cached)) return cached;
+  const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
+  const tag = pkg['ffmpeg-static']?.['binary-release-tag'];
+  if (!tag) throw new Error('ffmpeg-static: no binary-release-tag');
+  const url = `https://github.com/eugeneware/ffmpeg-static/releases/download/${tag}/ffmpeg-${platform}-${arch}.gz`;
+  console.log(`[ffmpeg] downloading ${url}`);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`ffmpeg download failed: HTTP ${response.status} ${url}`);
+  const data = zlib.gunzipSync(Buffer.from(await response.arrayBuffer()));
+  fs.mkdirSync(path.dirname(cached), { recursive: true });
+  fs.writeFileSync(cached + '.part', data, { mode: 0o755 });
+  fs.renameSync(cached + '.part', cached);
+  return cached;
+}
+
+/** Resources dir inside a packager staging dir (mac: <App>.app/Contents/Resources). */
+function stagedResourcesDir(buildPath: string, platform: string): string {
+  if (platform === 'darwin' || platform === 'mas') {
+    const app = fs.readdirSync(buildPath).find((name) => name.endsWith('.app'));
+    if (!app) throw new Error(`no .app bundle in ${buildPath}`);
+    return path.join(buildPath, app, 'Contents', 'Resources');
+  }
+  return path.join(buildPath, 'resources');
+}
 
 const config: ForgeConfig = {
   packagerConfig: {
@@ -34,6 +76,26 @@ const config: ForgeConfig = {
       // falling back to resourcesPath/icon.png (assets/tray-icon.png
       // never existed — the app icon is reused instead).
       'assets/icon.png',
+      // Clip render watermark (same file as video-encoder-nestjs/assets).
+      'assets/clip-watermark.png',
+    ],
+    // Bundled ffmpeg for the desktop clip render (see ensureFfmpegBinary).
+    afterCopyExtraResources: [
+      (buildPath, _electronVersion, platform, arch, callback) => {
+        (async () => {
+          if (!FFMPEG_TARGETS[platform]?.includes(arch)) {
+            console.warn(`[ffmpeg] no binary for ${platform}-${arch}; clip render will be unavailable`);
+            return;
+          }
+          const source = await ensureFfmpegBinary(platform, arch);
+          const dir = path.join(stagedResourcesDir(buildPath, platform), 'ffmpeg');
+          fs.mkdirSync(dir, { recursive: true });
+          const target = path.join(dir, path.basename(source));
+          fs.copyFileSync(source, target);
+          fs.chmodSync(target, 0o755);
+          console.log(`[ffmpeg] ${platform}-${arch}: ${(fs.statSync(target).size / 1024 / 1024).toFixed(1)} MB`);
+        })().then(() => callback(), (err) => callback(err as Error));
+      },
     ],
     osxUniversal: {
       x64ArchFiles: '**/*.node',                        // D-05 + Pitfall 3 — prevent double-lipo of better-sqlite3

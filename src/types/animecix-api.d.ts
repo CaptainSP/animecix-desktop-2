@@ -90,7 +90,38 @@ export interface ClipsApi {
   // Only reveals files this app downloaded. Resolves false otherwise.
   showInFolder: (filePath: string) => Promise<boolean>;
   onProgress: (cb: (progress: ClipDownloadProgress) => void) => () => void;
+  // Desktop render (API CLIP_RENDER_MODE=desktop): bundled ffmpeg cuts the
+  // clip from the player's MP4 list (≤720p), uploads it with the one-time
+  // token from POST /secure/clips, and copies it into Downloads/AnimeciX Klipler/.
+  // Absent in builds without ffmpeg — the site then waits for a server render.
+  render?: (request: ClipRenderRequest) => Promise<ClipRenderResult>;
+  cancelRender?: (clipId: string) => Promise<boolean>;
+  onRenderProgress?: (cb: (progress: ClipRenderProgress) => void) => () => void;
 }
+
+export interface ClipRenderRequest {
+  clipId: string;
+  uploadToken: string;
+  start: number;
+  end: number;
+  sources: { label: string; url: string }[];
+  fileName: string;
+}
+
+export interface ClipRenderProgress {
+  clipId: string;
+  phase: 'prepare' | 'render' | 'upload' | 'done';
+  percent: number; // 0..100 (render phase); 100 while uploading
+}
+
+export type ClipRenderResult =
+  | { ok: true; path: string; fileName: string; clip: unknown }
+  | {
+      ok: false;
+      error: 'invalid' | 'unavailable' | 'busy' | 'source' | 'forbidden' | 'render' | 'timeout' | 'cancelled' | 'upload' | 'network' | 'http';
+      status?: number;
+      message?: string; // API's Turkish message (quota/validation)
+    };
 
 // Auto-download + smart library (UX-ROADMAP step 13). Mirrors
 // src/autodownload/autodownload.types.ts and src/library/library-groups.ts.

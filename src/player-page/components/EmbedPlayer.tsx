@@ -404,6 +404,12 @@ export function EmbedPlayer() {
     document.oncontextmenu = (e) => e.preventDefault();
   }, []);
 
+  // Desktop clip render reads the same MP4 list the player streams from.
+  const clipSources = useMemo(
+    () => (data && !data.hls ? data.urls.map((item) => ({ label: item.label, url: item.url })) : []),
+    [data]
+  );
+
   const sources = useMemo((): unknown => {
     if (!data) return undefined;
     if (data.hls) return { src: data.hls, type: 'application/x-mpegurl' };
@@ -707,6 +713,7 @@ export function EmbedPlayer() {
             range={clipRange}
             onRangeChange={setClipRange}
             getActiveCaption={getActiveCaption}
+            sources={clipSources}
           />
         )}
         <MomentComments

@@ -49,11 +49,29 @@ export function rangeFromParent(start: unknown, end: unknown, duration?: number)
   return isValidClip(range, duration) ? range : null;
 }
 
+export interface ClipSourceEntry {
+  label: string;
+  url: string;
+}
+
+/** At most this many MP4 entries ride along (the main process picks ≤720p). */
+const MAX_CLIP_SOURCES = 20;
+
+/**
+ * `sources`: the MP4 quality list the player is playing from, so the desktop
+ * main process can render the clip itself (CLIP_RENDER_MODE=desktop). It
+ * re-validates every URL (https + tau CDN/mirror/R2 host) before ffmpeg sees it.
+ */
 export function clipRequestMessage(
   range: ClipRange,
-  captionId: number | null
-): { start: number; end: number; captionId: number | null } {
-  return { start: range.start, end: range.end, captionId };
+  captionId: number | null,
+  sources: ClipSourceEntry[] = []
+): { start: number; end: number; captionId: number | null; sources: ClipSourceEntry[] } {
+  const list = sources
+    .filter((s) => s && typeof s.url === 'string' && s.url.startsWith('https://') && typeof s.label === 'string')
+    .slice(0, MAX_CLIP_SOURCES)
+    .map((s) => ({ label: s.label, url: s.url }));
+  return { start: range.start, end: range.end, captionId, sources: list };
 }
 
 export function formatClock(seconds: number): string {
