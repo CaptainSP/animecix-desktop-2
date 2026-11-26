@@ -135,7 +135,9 @@ if (!gotLock) {
     // Clip downloads (UX-ROADMAP step 14): main-process download of
     // /secure/clips/<id>/file into Downloads/AnimeciX Klipler/.
     registerClipsIpc({
-      siteUrl: import.meta.env.VITE_SITE_URL,
+      // Unpackaged builds load the local dev site (whose /secure proxy carries
+      // the login cookies); packaged builds talk to the real site.
+      siteUrl: app.isPackaged ? import.meta.env.VITE_SITE_URL : LOCAL_DEV_SITE_URL,
       downloadsDir: () => app.getPath('downloads'),
     });
 
@@ -207,7 +209,7 @@ if (!gotLock) {
       storage,
       queue,
       getWindow: () => mainWindow,
-      siteUrl: import.meta.env.VITE_SITE_URL,
+      siteUrl: app.isPackaged ? import.meta.env.VITE_SITE_URL : LOCAL_DEV_SITE_URL,
     });
 
     // System tray for background downloads

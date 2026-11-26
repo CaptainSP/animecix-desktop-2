@@ -58,7 +58,12 @@ export const HEADER_RULES: HeaderRule[] = [
   ...(SITE_HOST
     ? [
         {
-          urlPatterns: [`*://${SITE_HOST}/secure/clips*`],
+          // Dev builds load the site from the local Angular dev server
+          // (http://localhost:4200, which proxies /secure to the API).
+          urlPatterns: [
+            `*://${SITE_HOST}/secure/clips*`,
+            ...(import.meta.env.DEV ? ['*://localhost/secure/clips*'] : []),
+          ],
           headers: { client: 'desktop' },
           purpose: 'Clip API -- soft desktop-only gate',
         },
