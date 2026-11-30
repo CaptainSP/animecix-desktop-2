@@ -6,6 +6,7 @@ import {
   useDefaultLayoutWord,
 } from '@vidstack/react/player/layouts/default';
 import { saveQuality } from '../hooks/useQualityPersistence';
+import { qualityLabel } from '../features/qualityLadder';
 
 interface QualityLike {
   height?: number;
@@ -18,13 +19,14 @@ interface QualityLike {
 export function buildQualityOptions<T extends QualityLike>(
   qualities: readonly T[],
   autoWord: string,
+  upscaled?: ReadonlySet<number>,
 ): { label: string; value: string }[] {
   const sorted = [...qualities].sort((a, b) => (b.height ?? 0) - (a.height ?? 0));
   return [
     { label: autoWord, value: 'auto' },
     ...sorted
       .filter((q) => q.height != null)
-      .map((q) => ({ label: `${q.height}p`, value: String(q.height) })),
+      .map((q) => ({ label: qualityLabel(q.height ?? 0, upscaled), value: String(q.height) })),
   ];
 }
 
@@ -66,7 +68,7 @@ export function findQualityIndex<T extends QualityLike>(
  * When quality cannot be changed (live streams, single-quality sources, or
  * providers without quality control), the whole submenu is hidden.
  */
-export function QualityMenu() {
+export function QualityMenu({ upscaledHeights }: { upscaledHeights?: ReadonlySet<number> } = {}) {
   const { remote } = useMediaContext();
   const canSetQuality = useMediaState('canSetQuality');
   const qualities = useMediaState('qualities');
@@ -81,9 +83,9 @@ export function QualityMenu() {
     return null;
   }
 
-  const options = buildQualityOptions(qualities, autoWord);
+  const options = buildQualityOptions(qualities, autoWord, upscaledHeights);
   const currentValue = resolveQualityValue(autoQuality, quality);
-  const currentLabel = currentValue === 'auto' ? autoWord : `${currentValue}p`;
+  const currentLabel = currentValue === 'auto' ? autoWord : qualityLabel(Number(currentValue), upscaledHeights);
 
   // The only place the preference is written: a viewer's pick, never an
   // automatic switch or a revert (see useQualityPersistence).

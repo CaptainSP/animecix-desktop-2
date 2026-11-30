@@ -8,6 +8,8 @@ export interface QualityOption {
   label: string;
   url: string;
   size?: number;
+  /** AI-upscaled row (4K AV1 / 1080p from 720p); downloads prefer originals. */
+  upscaled?: boolean;
 }
 
 function heightOf(label: string): number {
@@ -20,8 +22,12 @@ function heightOf(label: string): number {
  * HTTPS-only per T-03-13; non-https entries are ignored.
  */
 export function pickQuality(options: QualityOption[], pref: QualityPref): QualityOption | null {
-  const usable = options.filter((o) => typeof o.url === 'string' && o.url.startsWith('https://'));
-  if (usable.length === 0) return null;
+  const https = options.filter((o) => typeof o.url === 'string' && o.url.startsWith('https://'));
+  if (https.length === 0) return null;
+  // Upscaled rows are for streaming: 4K AV1 is ~700 MB and needs hardware AV1
+  // to play offline. They are only a last resort.
+  const originals = https.filter((o) => o.upscaled !== true);
+  const usable = originals.length ? originals : https;
   const sorted = [...usable].sort((a, b) => heightOf(b.label) - heightOf(a.label));
   if (pref === 'best') return sorted[0];
   const cap = parseInt(pref, 10);

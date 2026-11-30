@@ -7,7 +7,7 @@ export interface Video {
   episode_number: string;
   ratio?: number;
   hls?: string;
-  urls: { label: string; url: string; size: number }[];
+  urls: { label: string; url: string; size: number; codec?: string; upscaled?: boolean }[];
   subs: { id: number; language: string; url: string; name: string }[];
   translator: string;
 }

@@ -58,6 +58,15 @@ import {
   vidForEpisode,
 } from '../features/usePlayerBridge';
 import { TimelineReactionsBar } from '../features/TimelineReactionsBar';
+import {
+  filterSupportedRows,
+  hasAv1Rows,
+  manualOnlyHeights,
+  markAv1Failed,
+  rowCodec,
+  upscaledHeights,
+  useAv1Support,
+} from '../features/qualityLadder';
 import { sanitizeReactionsState, type ReactionsState } from '../features/timelineReactions';
 import './EmbedPlayer.css';
 import '../features/features.css';
@@ -164,8 +173,17 @@ export function EmbedPlayer() {
 
   // Re-applies the manual quality preference after every episode switch
   // (PLAY-05) — the "Otomatik" quality menu option resets otherwise.
-  const sourcesSignature = data
-    ? data.hls || data.urls.map((item) => item.url).join('|')
+  // AV1 rows (upscaled 2160p) only where AV1 decodes in hardware. Until the
+  // probe answers, a ladder that has one is held back, so the row is never
+  // offered and then withdrawn mid-load.
+  const av1Support = useAv1Support();
+  const av1Pending = !!data && !data.hls && av1Support === null && hasAv1Rows(data.urls);
+  const playableUrls = useMemo(() => filterSupportedRows(data?.urls ?? [], av1Support), [data, av1Support]);
+  const manualOnly = useMemo(() => manualOnlyHeights(playableUrls), [playableUrls]);
+  const upscaledSet = useMemo(() => upscaledHeights(playableUrls), [playableUrls]);
+
+  const sourcesSignature = data && !av1Pending
+    ? data.hls || playableUrls.map((item) => item.url).join('|')
     : null;
   useQualityPersistence(playerRef, sourcesSignature);
 
@@ -175,7 +193,19 @@ export function EmbedPlayer() {
   } = useVideoEnhancement(enhancementContainerRef);
 
   // HLS carries its own seamless switching; only the MP4 ladder needs pinning.
-  const qualityGuard = useQualityGuard(playerRef, { pinAuto: !data?.hls });
+  const qualityGuard = useQualityGuard(playerRef, { pinAuto: !data?.hls, manualOnlyHeights: manualOnly });
+
+  // An AV1 row that fails to decode although the probe said yes: drop AV1
+  // for the session; the ladder rebuilds without it (H.264 1080p).
+  const handlePlayerError = useCallback(() => {
+    const src = document.querySelector('video')?.currentSrc?.split('#')[0];
+    const failed = src ? playableUrls.find((item) => item.url === src) : undefined;
+    if (failed && rowCodec(failed) === 'av1') {
+      markAv1Failed();
+      return;
+    }
+    qualityGuard.handleError();
+  }, [playableUrls, qualityGuard]);
 
   const onPlaybackUnrecoverable = useCallback(() => {
     // The nudge did not take either, so this player is not going to start.
@@ -413,9 +443,9 @@ export function EmbedPlayer() {
   const sources = useMemo((): unknown => {
     if (!data) return undefined;
     if (data.hls) return { src: data.hls, type: 'application/x-mpegurl' };
-    if (data.urls.length === 0) return undefined;
+    if (playableUrls.length === 0 || av1Pending) return undefined;
 
-    const entries = data.urls.map((item) => {
+    const entries = playableUrls.map((item) => {
       const height = parseInt(item.label.replace('p', ''));
       return {
         src: item.url,
@@ -423,7 +453,7 @@ export function EmbedPlayer() {
         width: Math.floor((data.ratio || 16 / 9) * height),
         type: 'video/mp4',
         bitrate: (8 * item.size) / (data.duration || 1),
-        codec: 'h264',
+        codec: rowCodec(item),
       };
     });
 
@@ -454,9 +484,13 @@ export function EmbedPlayer() {
         const bPreferred = b.height === preferredHeight ? 0 : 1;
         if (aPreferred !== bPreferred) return aPreferred - bPreferred;
       }
+      // Upscaled 2160p only plays when picked: never the first load.
+      const aManual = manualOnly.has(a.height) ? 1 : 0;
+      const bManual = manualOnly.has(b.height) ? 1 : 0;
+      if (aManual !== bManual) return aManual - bManual;
       return distance(a) - distance(b);
     });
-  }, [data]);
+  }, [data, playableUrls, av1Pending, manualOnly]);
 
   // Event handlers
   function onCanPlay() {
@@ -588,7 +622,7 @@ export function EmbedPlayer() {
         preload="auto"
         onProviderChange={onProviderChange}
         onQualityChange={qualityGuard.handleQualityChange}
-        onError={qualityGuard.handleError}
+        onError={handlePlayerError}
         onCanPlay={onCanPlay}
         onEnded={onEnded}
         onPlay={onPlay}
@@ -676,7 +710,7 @@ export function EmbedPlayer() {
               <>
                 <CaptionStylesMenu />
                 <CaptionsMenu />
-                <QualityMenu />
+                <QualityMenu upscaledHeights={upscaledSet} />
                 <SpeedMenu />
               </>
             ),

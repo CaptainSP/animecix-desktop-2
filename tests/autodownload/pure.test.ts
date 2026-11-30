@@ -54,6 +54,14 @@ describe('pickQuality', () => {
     expect(pickQuality([{ label: '1080p', url: 'http://x' }], 'best')).toBeNull();
     expect(pickQuality([], 'best')).toBeNull();
   });
+  it('prefers original rows over AI-upscaled ones', () => {
+    const opts = [
+      { label: '1080p', url: 'https://a' },
+      { label: '2160p', url: 'https://b', upscaled: true },
+    ];
+    expect(pickQuality(opts, 'best')?.label).toBe('1080p');
+    expect(pickQuality([{ label: '2160p', url: 'https://b', upscaled: true }], 'best')?.label).toBe('2160p');
+  });
   it('normalises preference input', () => {
     expect(normaliseQualityPref('720')).toBe('720');
     expect(normaliseQualityPref('garbage')).toBe('best');

@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react';
 import type { MediaPlayerInstance } from '@vidstack/react';
+import { autoFallback } from '../features/qualityLadder';
 
 /**
  * How long a quality switch may take before we treat it as failed. Swapping an
@@ -18,6 +19,12 @@ interface QualityGuardOptions {
    * never reloads.
    */
   pinAuto: boolean;
+  /**
+   * Heights "Otomatik" must not settle on (upscaled 2160p, see
+   * features/qualityLadder.ts). When the first auto pick lands on one, the
+   * pin goes to the highest other quality instead.
+   */
+  manualOnlyHeights?: ReadonlySet<number>;
 }
 
 /**
@@ -29,8 +36,10 @@ interface QualityGuardOptions {
  */
 export function useQualityGuard(
   playerRef: React.RefObject<MediaPlayerInstance | null>,
-  { pinAuto }: QualityGuardOptions
+  { pinAuto, manualOnlyHeights }: QualityGuardOptions
 ) {
+  const manualOnlyRef = useRef<ReadonlySet<number> | undefined>(manualOnlyHeights);
+  manualOnlyRef.current = manualOnlyHeights;
   const lastGoodIdRef = useRef<string | null>(null);
   const timerRef = useRef<number | null>(null);
   /** Set while a revert is in flight so a second failure cannot ping-pong. */
@@ -91,6 +100,14 @@ export function useQualityGuard(
     // current item raises no "change" event, so nothing reads this as a manual
     // pick. Viewers who want the old behaviour can still choose "Otomatik".
     if (pinAuto && player.qualities.auto) {
+      const manualOnly = manualOnlyRef.current;
+      if (manualOnly?.has(selected.height)) {
+        const fallback = autoFallback(player.qualities.toArray(), manualOnly);
+        if (fallback) {
+          fallback.selected = true;
+          return;
+        }
+      }
       selected.selected = true;
     }
   }, [playerRef, pinAuto, clearTimer]);
