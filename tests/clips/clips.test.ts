@@ -102,16 +102,17 @@ describe('clip-download helpers', () => {
   });
 
   it('adds (2), (3) on name clashes and stays in the folder', async () => {
-    const taken = new Set(['/d/Klip.mp4', '/d/Klip (2).mp4']);
+    // path.join, not '/d/...' literals: on Windows the helper builds \d\Klip.mp4.
+    const taken = new Set([path.join('/d', 'Klip.mp4'), path.join('/d', 'Klip (2).mp4')]);
     const result = await uniqueClipPath('/d', 'Klip', async (p) => taken.has(p));
     expect(result).toBe(path.join('/d', 'Klip (3).mp4'));
     const evil = await uniqueClipPath('/d', '../../Klip', async () => false);
-    expect(path.dirname(evil)).toBe('/d');
+    expect(path.dirname(evil)).toBe(path.join('/d'));
   });
 
   it('never hands the same name (or one with a .part) to two running downloads', async () => {
     const reserved = new Set<string>();
-    const onDisk = new Set(['/d/Klip (2).mp4.part']);
+    const onDisk = new Set([path.join('/d', 'Klip (2).mp4.part')]);
     const exists = async (p: string): Promise<boolean> => onDisk.has(p);
     const [a, b] = await Promise.all([
       reserveClipPath('/d', 'Klip', exists, reserved),
