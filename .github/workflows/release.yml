@@ -51,7 +51,9 @@ jobs:
       fail-fast: false       # one platform failing shouldn't kill the other
       matrix:
         include:
-          - os: macos-14
+          # macos-14 runners were retired ("The configuration
+          # 'macos-14-arm64-us-default' is not supported"): the job was cancelled with no steps.
+          - os: macos-15
             platform: darwin
           - os: windows-latest
             platform: win32
@@ -78,19 +80,19 @@ jobs:
 
       # -------- macOS-only: cert import (signing still happens) --------
       - name: Import Developer ID certificate
-        if: matrix.os == 'macos-14'
+        if: matrix.os == 'macos-15'
         uses: apple-actions/import-codesign-certs@v3
         with:
           p12-file-base64: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT }}
           p12-password: ${{ secrets.APPLE_DEVELOPER_ID_APPLICATION_CERT_PASSWORD }}
 
       - name: Verify signing identity is available
-        if: matrix.os == 'macos-14'
+        if: matrix.os == 'macos-15'
         run: security find-identity -v -p codesigning
 
       # -------- macOS-only: ASC API key decode (only if notarize enabled) --------
       - name: Write ASC API key to disk
-        if: matrix.os == 'macos-14' && env.SKIP_NOTARIZE != 'true'
+        if: matrix.os == 'macos-15' && env.SKIP_NOTARIZE != 'true'
         env:
           APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY }}
         run: |
@@ -158,7 +160,7 @@ jobs:
         run: npm run build:library
 
       - name: Make macOS (universal, signed, notarize gated by SKIP_NOTARIZE)
-        if: matrix.os == 'macos-14'
+        if: matrix.os == 'macos-15'
         env:
           APPLE_API_KEY: ${{ env.APPLE_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
@@ -194,7 +196,7 @@ jobs:
       # readonly defaults set by Actions and re-declaring them can mask
       # their value to child processes.
       - name: Upload macOS artifacts
-        if: matrix.os == 'macos-14'
+        if: matrix.os == 'macos-15'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -251,5 +253,5 @@ jobs:
       # apple-actions/import-codesign-certs creates its own temp keychain and
       # cleans it up at job end; we only clean our ASC key file.
       - name: Cleanup ASC key file
-        if: always() && matrix.os == 'macos-14'
+        if: always() && matrix.os == 'macos-15'
         run: rm -f "$RUNNER_TEMP/AuthKey.p8" || true
