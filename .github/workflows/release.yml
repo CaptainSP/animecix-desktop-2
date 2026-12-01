@@ -170,6 +170,19 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: npx electron-forge make --arch=x64 --platform=win32
 
+      # rpm 4.20 (current ubuntu runner image) runs %install inside
+      # BUILD/<name>-<version>-build, so electron-installer-redhat's relative
+      # `cp -r usr/*` finds nothing ("cannot stat 'usr/*'"). The staged files
+      # live in %{_topdir}/BUILD/usr; an absolute path works on old and new rpm.
+      # The installer has no spec-template option, hence the in-place edit.
+      - name: Patch rpm spec template for rpm 4.20
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          SPEC=node_modules/electron-installer-redhat/resources/spec.ejs
+          sed -i 's# usr/\* %{buildroot}/usr/# %{_topdir}/BUILD/usr/* %{buildroot}/usr/#' "$SPEC"
+          grep -q '%{_topdir}/BUILD/usr/\*' "$SPEC" || { echo "::error::rpm spec patch did not apply"; exit 1; }
+
       - name: Make Linux (x64 deb + rpm + AppImage)
         if: matrix.os == 'ubuntu-latest'
         run: npx electron-forge make --arch=x64 --platform=linux
